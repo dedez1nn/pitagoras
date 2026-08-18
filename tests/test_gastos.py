@@ -265,6 +265,62 @@ class TestBanco(unittest.TestCase):
             self.assertEqual(db.sugerir_categoria(con, "padaria avila"), "lazer")
             self.assertIsNone(db.sugerir_categoria(con, "coisa inedita"))
 
+    def test_parcelamento_lanca_primeira_parcela_na_hora(self):
+        with db.sessao(self.caminho) as con:
+            db.criar_ciclo(con, "Jul-26", 300000, date(2026, 6, 19), date(2026, 7, 18))
+            db.registrar_parcelamento(
+                con, "Notebook", 45000, 12, "lazer", data_compra=date(2026, 6, 20))
+            c = db.obter_ciclo(con, "Jul-26")
+            lancs = db.listar_lancamentos(con, c["id"])
+            self.assertEqual(len(lancs), 1)
+            self.assertEqual(lancs[0]["parcela_num"], 1)
+
+    def test_parcelamento_nao_duplica_e_para_sozinho(self):
+        with db.sessao(self.caminho) as con:
+            db.criar_ciclo(con, "Jul-26", 300000, date(2026, 6, 19), date(2026, 7, 18))
+            db.registrar_parcelamento(
+                con, "Fone", 10000, 2, "lazer", data_compra=date(2026, 6, 20))
+            cid = db.criar_ciclo(con, "Ago-26", 300000, date(2026, 7, 19), date(2026, 8, 18))
+
+            # primeira chamada materializa a parcela 2 (última); a segunda não duplica
+            self.assertEqual(len(db.lancar_parcelamentos(con, cid, date(2026, 7, 19))), 1)
+            self.assertEqual(len(db.lancar_parcelamentos(con, cid, date(2026, 7, 19))), 0)
+
+            parc = db.listar_parcelamentos(con, so_ativos=False)[0]
+            self.assertEqual(parc["ativo"], 0)
+            self.assertEqual(parc["parcelas_lancadas"], 2)
+
+            # ciclo seguinte não lança mais nada — o parcelamento já terminou
+            cid3 = db.criar_ciclo(con, "Set-26", 300000, date(2026, 8, 19), date(2026, 9, 18))
+            self.assertEqual(db.lancar_parcelamentos(con, cid3, date(2026, 8, 19)), [])
+
+    def test_parcelamento_retroativo_preenche_ciclos_ja_existentes(self):
+        with db.sessao(self.caminho) as con:
+            db.criar_ciclo(con, "Jun-26", 300000, date(2026, 5, 19), date(2026, 6, 18))
+            db.criar_ciclo(con, "Jul-26", 300000, date(2026, 6, 19), date(2026, 7, 18))
+            db.criar_ciclo(con, "Ago-26", 300000, date(2026, 7, 19), date(2026, 8, 18))
+
+            # comprado em Jun-26 (retroativo), 4x — já estamos em Ago-26
+            resultado = db.registrar_parcelamento(
+                con, "Fone", 10000, 4, "lazer", data_compra=date(2026, 5, 25))
+            self.assertEqual(resultado["parcelas_lancadas"], 3)
+            self.assertEqual(resultado["ciclos"], ["Jun-26", "Jul-26", "Ago-26"])
+
+            for rotulo in resultado["ciclos"]:
+                c = db.obter_ciclo(con, rotulo)
+                lancs = [l for l in db.listar_lancamentos(con, c["id"]) if l["nome"] == "Fone"]
+                self.assertEqual(len(lancs), 1)
+
+            parc = db.listar_parcelamentos(con, so_ativos=True)[0]
+            self.assertEqual(parc["parcelas_lancadas"], 3)
+            self.assertEqual(parc["ativo"], 1)  # falta a 4ª parcela
+
+            # ciclo seguinte: a 4ª parcela sai sozinha e o parcelamento termina
+            cid = db.criar_ciclo(con, "Set-26", 300000, date(2026, 8, 19), date(2026, 9, 18))
+            self.assertEqual(len(db.lancar_parcelamentos(con, cid, date(2026, 8, 19))), 1)
+            parc = db.listar_parcelamentos(con, so_ativos=False)[0]
+            self.assertEqual(parc["ativo"], 0)
+
     def test_serie_diaria_cobre_o_ciclo_inteiro(self):
         with db.sessao(self.caminho) as con:
             db.criar_ciclo(con, "Ago-26", 120000, date(2026, 7, 18), date(2026, 8, 18))

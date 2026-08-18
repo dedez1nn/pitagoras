@@ -302,6 +302,21 @@ input[type=text]:focus{outline:none;border-color:var(--brd-strong);background-co
     </div>
   </div>
 </div>
+<div class="scrim" id="scrim-ciclo">
+  <div class="rofi" role="dialog" aria-modal="true" aria-label="Novo ciclo">
+    <div class="parc-grid">
+      <input type="text" id="nc-rotulo" autocomplete="off" spellcheck="false"
+             placeholder="Set-26" aria-label="Rótulo do ciclo">
+      <input type="text" id="nc-recebimento" autocomplete="off" spellcheck="false"
+             placeholder="recebimento (opcional)" aria-label="Recebimento do ciclo">
+    </div>
+    <div class="rofi-erro" id="nc-erro"></div>
+    <div class="rofi-foot">
+      <span>Herda o orçamento do ciclo anterior.</span>
+      <span><span class="kbd">Enter</span> cria · <span class="kbd">Esc</span> fecha</span>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -405,7 +420,8 @@ window.addEventListener('hashchange', ()=>irPara(abaDaURL(), false));
 function render(){
   const sel = $('#sel-ciclo');
   sel.innerHTML = (ESTADO.ciclos||[]).map(c =>
-    `<option value="${esc(c)}"${c===CICLO?' selected':''}>${esc(c)}</option>`).join('');
+    `<option value="${esc(c)}"${c===CICLO?' selected':''}>${esc(c)}</option>`).join('')
+    + '<option value="__novo__">+ novo ciclo…</option>';
 
   if (ESTADO.vazio){
     $('#periodo').textContent = '';
@@ -685,9 +701,40 @@ function ligarEventos(){
   });
 }
 
-$('#sel-ciclo').addEventListener('change', e => carregar(e.target.value));
+$('#sel-ciclo').addEventListener('change', e => {
+  if (e.target.value === '__novo__'){ e.target.value = CICLO || ''; abrirNovoCiclo(); return; }
+  carregar(e.target.value);
+});
 $('#b-reload').addEventListener('click', () => carregar(CICLO));
 $('#b-add').addEventListener('click', abrirQA);
+
+/* ----------------------------------------------------------- novo ciclo */
+const scrimCiclo=$('#scrim-ciclo'), ncRotulo=$('#nc-rotulo'), ncReceb=$('#nc-recebimento');
+function abrirNovoCiclo(){
+  scrimCiclo.classList.add('open');
+  ncRotulo.value = (ESTADO && ESTADO.ciclo && ESTADO.ciclo.proximo_rotulo) || '';
+  ncReceb.value = '';
+  $('#nc-erro').textContent = '';
+  setTimeout(()=>ncRotulo.focus(),60);
+}
+function fecharNovoCiclo(){ scrimCiclo.classList.remove('open'); ncRotulo.blur(); }
+scrimCiclo.addEventListener('click', e=>{ if(e.target===scrimCiclo) fecharNovoCiclo(); });
+async function criarCiclo(){
+  const rotulo = ncRotulo.value.trim();
+  if (!rotulo){ $('#nc-erro').textContent = 'informe o rótulo, ex: Set-26'; return; }
+  const r = await fetch('/api/ciclo', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({rotulo, recebimento: ncReceb.value.trim()})});
+  const j = await r.json();
+  if (j.ok){
+    ESTADO=j.estado; CICLO=ESTADO.ciclo.rotulo; FILTRO=null; render(); fecharNovoCiclo();
+    toast('ciclo ' + rotulo + ' criado');
+  } else {
+    $('#nc-erro').textContent = j.erro || 'não deu para criar';
+  }
+}
+[ncRotulo, ncReceb].forEach(el => el.addEventListener('keydown', e=>{
+  if (e.key==='Enter') criarCiclo();
+}));
 
 /* ------------------------------------------------- lançamento rápido */
 const scrim=$('#scrim'), qa=$('#qa');
@@ -696,8 +743,8 @@ function abrirQA(){ scrim.classList.add('open'); qa.value=''; $('#qa-erro').text
 function fecharQA(){ scrim.classList.remove('open'); qa.blur(); }
 scrim.addEventListener('click', e=>{ if(e.target===scrim) fecharQA(); });
 document.addEventListener('keydown', e=>{
-  if(e.key==='Escape') fecharQA();
-  else if(e.key==='a' && !scrim.classList.contains('open')
+  if(e.key==='Escape'){ fecharQA(); fecharNovoCiclo(); }
+  else if(e.key==='a' && !scrim.classList.contains('open') && !scrimCiclo.classList.contains('open')
           && !['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName)){
     e.preventDefault(); abrirQA();
   }

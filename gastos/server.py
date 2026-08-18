@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from . import ciclo as ciclo_mod
 from . import db, indicadores, juros
 from .config import DIA_FECHAMENTO, DIA_VENCIMENTO, PORTA_PAINEL
 from .money import parse as parse_money
@@ -77,12 +78,14 @@ def _estado(con, rotulo: str | None = None) -> dict:
             "dias": (fim - inicio).days + 1,
             "dia_corrido": max(0, min((fim - inicio).days + 1, (hoje - inicio).days + 1)),
             "restam": (fim - hoje).days,
+            "proximo_rotulo": ciclo_mod.proximo_rotulo(c["rotulo"]),
         },
         "totais": tot,
         "categorias": resumo,
         "lancamentos": [dict(r) for r in db.listar_lancamentos(con, c["id"])],
         "serie": db.serie_diaria(con, c["id"]),
         "assinaturas": [dict(a) for a in db.listar_assinaturas(con)],
+        "parcelamentos": db.listar_parcelamentos(con),
         "indicadores": indicadores.todos(con),
         "ciclos": [r["rotulo"] for r in db.listar_ciclos(con)],
         "historico": db.historico_mensal(con),
@@ -200,6 +203,36 @@ class Handler(BaseHTTPRequestHandler):
 
                 novo = db.inserir_lancamento(con, quando, nome, cat, valor, iof)
                 return self._json({"ok": True, "id": novo, "estado": _estado(con)})
+
+        if u.path == "/api/ciclo":
+            with db.sessao() as con:
+                rotulo = str(dados.get("rotulo") or "").strip()
+                if not rotulo:
+                    return self._json({"ok": False, "erro": "informe o rótulo, ex: Set-26"}, 400)
+                if db.obter_ciclo(con, rotulo):
+                    return self._json({"ok": False, "erro": f"ciclo {rotulo} já existe"}, 400)
+
+                if dados.get("recebimento"):
+                    try:
+                        rec = parse_money(dados["recebimento"])
+                    except ValueError as e:
+                        return self._json({"ok": False, "erro": str(e)}, 400)
+                else:
+                    ult = con.execute(
+                        "SELECT recebimento_cents FROM ciclo ORDER BY fim DESC LIMIT 1"
+                    ).fetchone()
+                    rec = ult["recebimento_cents"] if ult else 0
+
+                try:
+                    cid = db.criar_ciclo(con, rotulo, rec)
+                except ValueError as e:
+                    return self._json({"ok": False, "erro": str(e)}, 400)
+
+                c = db.obter_ciclo(con, rotulo)
+                inicio = date.fromisoformat(c["inicio"])
+                db.lancar_assinaturas(con, cid, inicio)
+                db.lancar_parcelamentos(con, cid, inicio)
+                return self._json({"ok": True, "estado": _estado(con, rotulo)})
 
         if u.path == "/api/parcela":
             with db.sessao() as con:

@@ -16,7 +16,7 @@ from typing import Iterator
 from . import ciclo as ciclo_mod
 from .config import DB_PATH, DIA_FECHAMENTO, garantir_dirs
 
-SCHEMA_VERSAO = 1
+SCHEMA_VERSAO = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS categoria (
@@ -51,17 +51,31 @@ CREATE TABLE IF NOT EXISTS assinatura (
     ativa        INTEGER NOT NULL DEFAULT 1
 );
 
+CREATE TABLE IF NOT EXISTS parcelamento (
+    id                INTEGER PRIMARY KEY,
+    nome              TEXT NOT NULL,
+    valor_cents       INTEGER NOT NULL,
+    iof_cents         INTEGER NOT NULL DEFAULT 0,
+    categoria_id      TEXT NOT NULL REFERENCES categoria(id),
+    n_parcelas        INTEGER NOT NULL,
+    ciclo_inicial_id  INTEGER NOT NULL REFERENCES ciclo(id),
+    ativo             INTEGER NOT NULL DEFAULT 1,
+    criado_em         TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS lancamento (
-    id            INTEGER PRIMARY KEY,
-    ciclo_id      INTEGER NOT NULL REFERENCES ciclo(id) ON DELETE CASCADE,
-    data          TEXT NOT NULL,
-    nome          TEXT NOT NULL,
-    categoria_id  TEXT NOT NULL REFERENCES categoria(id),
-    valor_cents   INTEGER NOT NULL,
-    iof_cents     INTEGER NOT NULL DEFAULT 0,
-    origem        TEXT NOT NULL DEFAULT 'manual',
-    assinatura_id INTEGER REFERENCES assinatura(id),
-    criado_em     TEXT NOT NULL
+    id             INTEGER PRIMARY KEY,
+    ciclo_id       INTEGER NOT NULL REFERENCES ciclo(id) ON DELETE CASCADE,
+    data           TEXT NOT NULL,
+    nome           TEXT NOT NULL,
+    categoria_id   TEXT NOT NULL REFERENCES categoria(id),
+    valor_cents    INTEGER NOT NULL,
+    iof_cents      INTEGER NOT NULL DEFAULT 0,
+    origem         TEXT NOT NULL DEFAULT 'manual',
+    assinatura_id  INTEGER REFERENCES assinatura(id),
+    parcelamento_id INTEGER REFERENCES parcelamento(id),
+    parcela_num    INTEGER,
+    criado_em      TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS ix_lanc_ciclo ON lancamento(ciclo_id);
@@ -105,15 +119,31 @@ def conectar(caminho: Path | None = None) -> sqlite3.Connection:
 def migrar(con: sqlite3.Connection) -> None:
     con.executescript(SCHEMA)
     atual = con.execute("SELECT valor FROM config WHERE chave='schema_versao'").fetchone()
-    if atual is None:
+    versao = int(atual["valor"]) if atual else 0
+
+    if versao == 0:
         con.executemany(
             "INSERT OR IGNORE INTO categoria (id, nome, ordem) VALUES (?,?,?)",
             [(i, n, o) for i, n, o, _ in CATEGORIAS_PADRAO],
         )
-        con.execute(
-            "INSERT INTO config (chave, valor) VALUES ('schema_versao', ?)",
-            (str(SCHEMA_VERSAO),),
-        )
+        versao = SCHEMA_VERSAO  # banco novo já nasce com o schema atual
+
+    if versao < 2:
+        # parcelamento_id/parcela_num não existiam antes da v2 — a tabela
+        # lancamento de um banco já existente não ganha coluna nova sozinha
+        # só por a SCHEMA ter mudado (CREATE TABLE IF NOT EXISTS é um no-op).
+        colunas = {r["name"] for r in con.execute("PRAGMA table_info(lancamento)")}
+        if "parcelamento_id" not in colunas:
+            con.execute("ALTER TABLE lancamento ADD COLUMN parcelamento_id INTEGER REFERENCES parcelamento(id)")
+        if "parcela_num" not in colunas:
+            con.execute("ALTER TABLE lancamento ADD COLUMN parcela_num INTEGER")
+        versao = 2
+
+    con.execute(
+        """INSERT INTO config (chave, valor) VALUES ('schema_versao', ?)
+           ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor""",
+        (str(versao),),
+    )
     con.commit()
 
 
@@ -463,4 +493,119 @@ def lancar_assinaturas(con: sqlite3.Connection, ciclo_id: int, quando: date) -> 
              datetime.now().isoformat(timespec="seconds")),
         )
         criados.append(int(cur.lastrowid))
+    return criados
+
+
+# --------------------------------------------------------- parcelamentos
+
+def registrar_parcelamento(
+    con: sqlite3.Connection,
+    nome: str,
+    valor_cents: int,
+    n_parcelas: int,
+    categoria_id: str,
+    iof_cents: int = 0,
+    data_compra: date | None = None,
+) -> dict:
+    """Cadastra uma compra parcelada e lança as parcelas até o ciclo atual.
+
+    A primeira parcela cai no ciclo da data de compra, pela mesma regra de
+    qualquer lançamento (rotulo_para_data). Se a compra é retroativa — a data
+    caiu num ciclo que já existe e já não é o mais recente —, as parcelas que
+    já teriam saído são lançadas de uma vez nos ciclos correspondentes
+    (mesmo fechados), para o total desses ciclos bater com a fatura de
+    verdade em vez de ficar sub-registrado. Dali em diante — e para uma
+    compra não retroativa, desde a segunda parcela — quem materializa é
+    lancar_parcelamentos(), chamada por `gastos ciclo novo` a cada ciclo
+    novo, do mesmo jeito que lancar_assinaturas().
+
+    Devolve {'id', 'parcelas_lancadas', 'ciclos'} — quantas parcelas saíram
+    agora e em quais ciclos, para quem chamou poder avisar o usuário.
+    """
+    data_compra = data_compra or date.today()
+    ciclo_inicial = garantir_ciclo_para_data(con, data_compra)
+
+    cur = con.execute(
+        """INSERT INTO parcelamento
+           (nome, valor_cents, iof_cents, categoria_id, n_parcelas, ciclo_inicial_id, criado_em)
+           VALUES (?,?,?,?,?,?,?)""",
+        (nome, valor_cents, iof_cents, categoria_id, n_parcelas, ciclo_inicial["id"],
+         datetime.now().isoformat(timespec="seconds")),
+    )
+    parc_id = int(cur.lastrowid)
+
+    # Todo ciclo que já existe do inicial em diante — inclusive fechados —
+    # até o mais recente cadastrado. O que passar disso (parcelas ainda sem
+    # ciclo) fica para lancar_parcelamentos() materializar quando o ciclo for
+    # criado.
+    alvo = con.execute(
+        "SELECT * FROM ciclo WHERE fim >= ? ORDER BY fim LIMIT ?",
+        (ciclo_inicial["fim"], n_parcelas),
+    ).fetchall()
+
+    for i, c in enumerate(alvo, start=1):
+        quando = data_compra if i == 1 else date.fromisoformat(c["inicio"])
+        con.execute(
+            """INSERT INTO lancamento
+               (ciclo_id, data, nome, categoria_id, valor_cents, iof_cents,
+                origem, parcelamento_id, parcela_num, criado_em)
+               VALUES (?,?,?,?,?,?,'parcelamento',?,?,?)""",
+            (c["id"], quando.isoformat(), nome, categoria_id, valor_cents, iof_cents,
+             parc_id, i, datetime.now().isoformat(timespec="seconds")),
+        )
+
+    if len(alvo) >= n_parcelas:
+        con.execute("UPDATE parcelamento SET ativo=0 WHERE id=?", (parc_id,))
+
+    return {"id": parc_id, "parcelas_lancadas": len(alvo), "ciclos": [c["rotulo"] for c in alvo]}
+
+
+def listar_parcelamentos(con: sqlite3.Connection, so_ativos: bool = True) -> list[dict]:
+    """Parcelamentos com o progresso já contado (quantas parcelas saíram)."""
+    sql = """SELECT p.*, COUNT(l.id) AS parcelas_lancadas
+             FROM parcelamento p LEFT JOIN lancamento l ON l.parcelamento_id = p.id"""
+    if so_ativos:
+        sql += " WHERE p.ativo = 1"
+    sql += " GROUP BY p.id ORDER BY p.criado_em DESC"
+    return [dict(r) for r in con.execute(sql)]
+
+
+def lancar_parcelamentos(con: sqlite3.Connection, ciclo_id: int, quando: date) -> list[int]:
+    """Materializa a próxima parcela de cada parcelamento ativo neste ciclo.
+
+    Idempotente como lancar_assinaturas: se este ciclo já tem a parcela do
+    parcelamento, pula. Desativa sozinho quando a última parcela sai — depois
+    disso o parcelamento para de aparecer em ciclos novos.
+    """
+    ja = {
+        r["parcelamento_id"]
+        for r in con.execute(
+            "SELECT DISTINCT parcelamento_id FROM lancamento WHERE ciclo_id=? AND parcelamento_id IS NOT NULL",
+            (ciclo_id,),
+        )
+    }
+    criados = []
+    for p in con.execute("SELECT * FROM parcelamento WHERE ativo = 1").fetchall():
+        if p["id"] in ja:
+            continue
+        lancadas = con.execute(
+            "SELECT COUNT(*) n FROM lancamento WHERE parcelamento_id = ?", (p["id"],)
+        ).fetchone()["n"]
+        if lancadas >= p["n_parcelas"]:
+            con.execute("UPDATE parcelamento SET ativo=0 WHERE id=?", (p["id"],))
+            continue
+
+        num = lancadas + 1
+        cur = con.execute(
+            """INSERT INTO lancamento
+               (ciclo_id, data, nome, categoria_id, valor_cents, iof_cents,
+                origem, parcelamento_id, parcela_num, criado_em)
+               VALUES (?,?,?,?,?,?,'parcelamento',?,?,?)""",
+            (ciclo_id, quando.isoformat(), p["nome"], p["categoria_id"],
+             p["valor_cents"], p["iof_cents"], p["id"], num,
+             datetime.now().isoformat(timespec="seconds")),
+        )
+        criados.append(int(cur.lastrowid))
+        if num >= p["n_parcelas"]:
+            con.execute("UPDATE parcelamento SET ativo=0 WHERE id=?", (p["id"],))
     return criados

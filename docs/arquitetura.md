@@ -62,9 +62,10 @@ CLI. Um comportamento corrigido num lugar vale nos quatro.
 ## Modelo de dados
 
 ```
-categoria ──┬── orcamento ──── ciclo ──── lancamento
-            │                              │
-            └── assinatura ────────────────┘
+categoria ──┬── orcamento ────── ciclo ──── lancamento
+            │                                │
+            ├── assinatura ──────────────────┤
+            └── parcelamento ─────────────────┘
 ```
 
 - **`ciclo`** guarda `inicio` e `fim` próprios, em vez de derivar de uma regra
@@ -76,9 +77,19 @@ categoria ──┬── orcamento ──── ciclo ──── lancamento
 - **`lancamento`** guarda `valor_cents` e `iof_cents` separados, porque a
   planilha separava — o IOF das compras em dólar entra no total mas é
   interessante ver sozinho.
-- **`assinatura`** é cadastro; `lancar_assinaturas()` materializa os
-  lançamentos de um ciclo e é idempotente, então dá para rodar de novo depois
-  de cadastrar um serviço novo sem duplicar nada.
+- **`assinatura`** é cadastro indefinido; `lancar_assinaturas()` materializa
+  os lançamentos de um ciclo e é idempotente, então dá para rodar de novo
+  depois de cadastrar um serviço novo sem duplicar nada.
+- **`parcelamento`** é uma assinatura com prazo: guarda `n_parcelas` e o
+  `ciclo_inicial_id` onde a primeira parcela caiu. `registrar_parcelamento()`
+  lança na hora todas as parcelas que já caberiam nos ciclos já existentes —
+  inclusive fechados, se a compra for retroativa — para o total desses
+  ciclos bater com a fatura de verdade; `lancar_parcelamentos()`, chamada de
+  `gastos ciclo novo` do mesmo jeito que `lancar_assinaturas()`, materializa
+  o resto uma parcela por ciclo novo e desativa o parcelamento sozinho
+  quando a última sai. O progresso ("parcela 3 de 12") é sempre exibido em
+  meses, não em ciclos — é rótulo de exibição; por baixo continua contado
+  por ciclo de fatura, como todo o resto do sistema.
 
 As agregações que na planilha eram `SUMIF` encadeados viraram um `GROUP BY` com
 `LEFT JOIN` a partir de `categoria` — o join nessa direção é o que faz uma
@@ -92,7 +103,8 @@ zerada em vez de sumir do relatório.
 | `GET /api/estado[?ciclo=Ago-26]` | tudo que o painel precisa numa chamada |
 | `POST /api/lancamento` | aceita `{linha}` (parser) ou os campos separados |
 | `DELETE /api/lancamento/<id>` | remove |
-| `POST /api/parcela` | comparação parcelar vs à vista |
+| `POST /api/ciclo` | cria um ciclo novo; herda recebimento se não informado |
+| `POST /api/parcela` | comparação parcelar vs à vista (não grava nada) |
 | `GET /api/indicadores[?atualizar]` | CDI, Selic, IPCA |
 | `GET /api/wallpaper` | serve o wallpaper lido do `hyprpaper.conf` |
 

@@ -16,7 +16,7 @@ from . import db, indicadores, juros, ods_export, ods_import
 from .config import DIA_FECHAMENTO, DIA_VENCIMENTO, PORTA_PAINEL
 from .money import fmt
 from .money import parse as parse_money
-from .parser import mapa_categorias, parse_linha
+from .parser import _slug, mapa_categorias, parse_linha
 
 # Cores só quando a saída é um terminal — em pipe ou no rofi, texto limpo.
 class C:
@@ -252,12 +252,16 @@ def cmd_ciclo(args, con) -> int:
             rec = ult["recebimento_cents"] if ult else 0
         cid = db.criar_ciclo(con, args.rotulo, rec)
         c = db.obter_ciclo(con, args.rotulo)
-        criados = db.lancar_assinaturas(con, cid, date.fromisoformat(c["inicio"]))
+        inicio = date.fromisoformat(c["inicio"])
+        criados = db.lancar_assinaturas(con, cid, inicio)
+        criados_parc = db.lancar_parcelamentos(con, cid, inicio)
         con.commit()
         print(f"ciclo {args.rotulo} criado: {c['inicio']} → {c['fim']}, "
               f"recebimento {fmt(rec)}")
         if criados:
             print(f"  {len(criados)} assinaturas lançadas automaticamente")
+        if criados_parc:
+            print(f"  {len(criados_parc)} parcelas lançadas automaticamente")
         return 0
 
     if args.acao == "recebimento":
@@ -308,6 +312,86 @@ def cmd_assinaturas(args, con) -> int:
             print(f"{len(criados)} assinaturas lançadas em {c['rotulo']}")
         else:
             print(f"{c['rotulo']} já tem todas as assinaturas lançadas")
+        return 0
+    return 1
+
+
+# --------------------------------------------------------- parcelamento
+
+def cmd_parcelamento(args, con) -> int:
+    cores = C(sys.stdout.isatty())
+    if args.acao == "listar":
+        parcs = db.listar_parcelamentos(con, so_ativos=not args.todos)
+        if not parcs:
+            print("nenhum parcelamento ativo." if not args.todos else "nenhum parcelamento cadastrado.")
+            return 0
+        cats = {c["id"]: c["nome"] for c in db.listar_categorias(con)}
+        tv = 0
+        for p in parcs:
+            tv += p["valor_cents"] + p["iof_cents"]
+            estado = "" if p["ativo"] else f" {cores.D}(concluído){cores.R}"
+            print(f"  {p['nome']:<20}{fmt(p['valor_cents']):>11}  "
+                  f"{cores.D}{cats.get(p['categoria_id'], p['categoria_id']):<13}"
+                  f"parcela {p['parcelas_lancadas']} de {p['n_parcelas']} meses{cores.R}{estado}")
+        print(f"\n  {cores.B}{'total/mês':<20}{fmt(tv):>11}{cores.R}")
+        return 0
+
+    if args.acao == "registrar":
+        if not args.nome or not args.valor or not args.n:
+            return _erro(
+                "uso: `gastos parcelamento registrar <nome> <valor_parcela> <n_parcelas> "
+                "[--categoria cat] [--iof valor] [--data dd/mm/aaaa]`", args)
+        try:
+            n_parcelas = int(args.n)
+        except ValueError:
+            return _erro(f"número de parcelas inválido: {args.n!r}", args)
+        if n_parcelas < 1:
+            return _erro("número de parcelas precisa ser ao menos 1", args)
+
+        cats = db.listar_categorias(con)
+        mapa = mapa_categorias(cats)
+        cat_id = mapa.get(_slug(args.categoria)) if args.categoria else None
+        if args.categoria and not cat_id:
+            return _erro(
+                "categoria desconhecida — informe uma de: " + ", ".join(c["nome"] for c in cats), args)
+        if not cat_id:
+            cat_id = db.sugerir_categoria(con, args.nome) or "lazer"
+
+        data_compra = date.today()
+        if args.data:
+            try:
+                dia, mes, *resto = args.data.split("/")
+                ano = int(resto[0]) if resto else date.today().year
+                if ano < 100:
+                    ano += 2000
+                data_compra = date(ano, int(mes), int(dia))
+            except (ValueError, IndexError):
+                return _erro(f"data inválida: {args.data!r}. Use dd/mm/aaaa", args)
+
+        iof = parse_money(args.iof) if args.iof else 0
+        resultado = db.registrar_parcelamento(
+            con, args.nome, parse_money(args.valor), n_parcelas, cat_id,
+            iof_cents=iof, data_compra=data_compra,
+        )
+        con.commit()
+        nomes = {cc["id"]: cc["nome"] for cc in cats}
+        n_lancadas, ciclos = resultado["parcelas_lancadas"], resultado["ciclos"]
+        print(f"{cores.G}✓{cores.R} {args.nome} · {n_parcelas}x {fmt(parse_money(args.valor))} · "
+              f"{nomes.get(cat_id, cat_id)}")
+        if n_lancadas <= 1:
+            print(f"  {cores.D}parcela 1 de {n_parcelas} meses lançada em {ciclos[0]}; "
+                  f"as demais saem sozinhas a cada `gastos ciclo novo`{cores.R}")
+        else:
+            faixa = ciclos[0] if ciclos[0] == ciclos[-1] else f"{ciclos[0]} → {ciclos[-1]}"
+            print(f"  {cores.Y}retroativo: parcelas 1 a {n_lancadas} de {n_parcelas} meses "
+                  f"lançadas de uma vez ({faixa}){cores.R}")
+            restantes = n_parcelas - n_lancadas
+            if restantes == 1:
+                print(f"  {cores.D}falta 1 parcela — sai sozinha a cada `gastos ciclo novo`{cores.R}")
+            elif restantes > 1:
+                print(f"  {cores.D}faltam {restantes} parcelas — saem sozinhas a cada `gastos ciclo novo`{cores.R}")
+            else:
+                print(f"  {cores.D}parcelamento concluído{cores.R}")
         return 0
     return 1
 
@@ -442,6 +526,14 @@ def construir_parser() -> argparse.ArgumentParser:
     s.add_argument("nome", nargs="?"); s.add_argument("valor", nargs="?")
     s.add_argument("--iof"); s.add_argument("--ciclo")
     s.set_defaults(func=cmd_assinaturas)
+
+    pm = sub.add_parser("parcelamento", help="registra uma compra parcelada e materializa as parcelas")
+    pm.add_argument("acao", choices=["listar", "registrar"])
+    pm.add_argument("nome", nargs="?"); pm.add_argument("valor", nargs="?")
+    pm.add_argument("n", nargs="?", help="número de parcelas")
+    pm.add_argument("--categoria"); pm.add_argument("--iof"); pm.add_argument("--data")
+    pm.add_argument("--todos", action="store_true", help="ao listar, inclui os já concluídos")
+    pm.set_defaults(func=cmd_parcelamento)
 
     pc = sub.add_parser("parcela", help="compara parcelar vs pagar à vista")
     pc.add_argument("valor", help="valor à vista")
