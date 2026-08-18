@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Abre o painel: sobe o servidor local se ainda não estiver de pé e abre uma
+# janela dedicada do navegador (sem abas, sem barra de endereço).
+set -uo pipefail
+
+# A waybar/Hyprland não herdam o PATH do shell interativo; resolve por caminho
+# absoluto, caindo para o PATH se o binário estiver instalado em outro lugar.
+GASTOS_BIN="${GASTOS_BIN:-$HOME/.local/bin/gastos}"
+[ -x "$GASTOS_BIN" ] || GASTOS_BIN="$(command -v gastos 2>/dev/null || true)"
+if [ ! -x "$GASTOS_BIN" ]; then
+    notify-send -a gastos -u critical "gastos não encontrado" \
+        "rode scripts/instalar.sh no repositório" 2>/dev/null || true
+    exit 1
+fi
+
+PORTA=${GASTOS_PORTA:-8777}
+URL="http://127.0.0.1:$PORTA"
+
+aviso() { notify-send -a gastos -u critical -i dialog-error "painel" "$1" 2>/dev/null || true; }
+
+if ! curl -sf -o /dev/null --max-time 1 "$URL"; then
+    setsid "$GASTOS_BIN" painel --porta "$PORTA" --sem-navegador >/dev/null 2>&1 &
+    no_ar=0
+    for _ in $(seq 1 40); do
+        if curl -sf -o /dev/null --max-time 1 "$URL"; then no_ar=1; break; fi
+        sleep 0.15
+    done
+    if [ "$no_ar" -eq 0 ]; then
+        aviso "o servidor não subiu na porta $PORTA"
+        exit 1
+    fi
+fi
+
+# O --class é passado por educação, mas Chromium/Brave no Wayland ignoram ele
+# no modo --app e derivam o app_id do host da URL (brave-127.0.0.1__-Default).
+# Quem faz a janela flutuar é a windowrule do Hyprland, que casa por essa
+# classe — ver scripts/instalar.sh.
+#
+# Tentei um --user-data-dir dedicado para forçar a classe: não força, e ainda
+# custa dezenas de segundos de onboarding num perfil novo. Sem isso o Brave
+# repassa para a instância já aberta e a janela sobe em poucos segundos.
+for nav in brave chromium google-chrome-stable microsoft-edge; do
+    if command -v "$nav" >/dev/null 2>&1; then
+        # Sem exec: se o navegador falhar, ainda dá para avisar em vez de
+        # morrer calado — um clique que não faz nada é o pior retorno possível.
+        "$nav" --app="$URL" --class=gastos-painel --name=gastos-painel && exit 0
+        aviso "$nav não conseguiu abrir o painel ($URL)"
+        exit 1
+    fi
+done
+
+if command -v xdg-open >/dev/null 2>&1; then
+    xdg-open "$URL" && exit 0
+fi
+aviso "nenhum navegador encontrado para abrir $URL"
+exit 1

@@ -1,0 +1,146 @@
+# Decisões
+
+Contexto, escolha e consequência de cada decisão estrutural — inclusive as duas
+que foram revertidas depois de testadas.
+
+---
+
+## 1. SQLite como fonte de verdade, ODS como export
+
+**Contexto.** A opção era manter o `.ods` como fonte e ler/escrever nele, ou
+migrar e gerar a planilha sob demanda.
+
+**Decisão.** O banco é a verdade; `gastos exportar` regenera o `.ods`.
+
+**Por quê.** O arquivo travava quando aberto (havia um `.~lock` no diretório no
+início do trabalho), as fórmulas quebravam ao inserir linhas, e não havia como
+consultar direito. Consulta por ciclo e categoria é exatamente o que SQL faz
+bem e o que `SUMIF` encadeado fazia mal.
+
+**Consequência.** O `.ods` gerado mantém as fórmulas vivas (`SUMIF`, `SUM`,
+referências entre abas), então continua editável no LibreOffice — mas edições
+feitas lá não voltam para o banco. É export, não sincronização.
+
+---
+
+## 2. Zero dependências
+
+**Contexto.** `odfpy` para o ODS e FastAPI para o painel eram o caminho óbvio.
+
+**Decisão.** Só stdlib. O ODS é escrito com `zipfile` + `ElementTree`, o painel
+roda em `http.server`.
+
+**Por quê.** A waybar executa o módulo a cada 5 minutos e o rofi precisa abrir
+instantaneamente. Com dependências seria preciso um venv, e a waybar não herda
+o PATH do shell interativo — seria mais uma coisa para dar errado no boot. Sem
+dependências, tudo roda com o Python do sistema.
+
+**Consequência.** `ods_export.py` ficou com ~330 linhas em vez de ~100. É o
+preço de o módulo da barra nunca depender de um ambiente ativado.
+
+---
+
+## 3. Dinheiro em centavos (`int`), não `float`
+
+**Decisão.** `money.py` trabalha em `int`. Float só aparece em `juros.py`.
+
+**Por quê.** Num app de dinheiro, o pior bug possível é um total que não fecha
+com a planilha. Somar `0,10` dez vezes em float não dá `1,00`.
+
+**Consequência.** Toda entrada e saída passa por `money.parse` e `money.fmt`.
+Os cálculos de juros convertem para reais na fronteira, porque taxas são
+fracionárias por natureza.
+
+---
+
+## 4. Cada ciclo guarda o próprio intervalo
+
+**Contexto.** A aba `Ago-26` cobre 18/jul a 18/ago — 32 dias, com as duas
+pontas inclusivas. A regra canônica de um ciclo que fecha dia 18 daria 31 dias.
+
+**Decisão.** `inicio` e `fim` são colunas da tabela `ciclo`, não derivadas.
+
+**Por quê.** Permite importar a planilha sem distorcer nada (os totais fecham
+no centavo) e ainda assim gerar ciclos novos sem sobreposição.
+
+**Consequência.** Ver [migracao.md](migracao.md#o-limite-do-ciclo).
+
+---
+
+## 5. Painel como página web, não TUI/GTK/Qt
+
+**Contexto.** Textual foi descartado por parecer terminal demais. As
+alternativas eram Qt6/QML, GTK4+libadwaita e uma superfície web.
+
+**Decisão.** HTML servido localmente, aberto com `brave --app`.
+
+**Por quê.** O design system já existia escrito em CSS — o
+`[Extra] Liquid Glass.css` da waybar. Em Qt ou GTK seria reimplementar aquela
+estética do zero em outra linguagem; na web é copiar os tokens. `backdrop-filter`
+funciona nativo, que é a limitação registrada no comentário do próprio CSS do
+usuário ("GTK3 não suporta backdrop-filter").
+
+**Consequência.** As cores semânticas (`--good`, `--warn`, `--crit`) saem
+literalmente das classes `.connected` / `.warning` / `.urgent` dos módulos da
+barra, então painel e barra falam a mesma língua visual.
+
+---
+
+## 6. Banco Central (SGS) no lugar do scraping
+
+**Decisão.** `indicadores.py` consome as séries 4389 (CDI), 432 (Selic) e 433
+(IPCA) da API do BCB, com cache no banco.
+
+**Por quê.** Os scripts originais raspavam HTML de `brasilindicadores.com.br`
+com BeautifulSoup. O SGS é a fonte primária, devolve JSON e não quebra quando
+um site muda de layout. E remove a dependência de `requests` + `bs4`.
+
+**Consequência.** O cache tem validade de 12 horas e a falha de rede é
+silenciosa: cai para o último valor conhecido e marca a origem
+(`bcb` / `cache` / `cache-vencido` / `indisponível`), para o painel poder
+mostrar que o número está velho em vez de não abrir.
+
+---
+
+## 7. Escala compartilhada nos medidores do painel
+
+**Decisão.** As cinco barras de categoria usam um eixo comum, com um traço
+tracejado único marcando os 100% do orçamento.
+
+**Por quê.** Se cada barra tivesse escala própria, Lazer a 186% e Jogos a 119%
+pareceriam igualmente estourados. Com eixo comum, a diferença é visível.
+
+**Consequência.** A escala é recalculada a cada render a partir do maior
+percentual do ciclo, com piso de 120%.
+
+---
+
+## 8. Revertida — perfil de navegador dedicado
+
+**Tentativa.** Passar `--user-data-dir` próprio para o Brave, na expectativa de
+que assim ele respeitasse o `--class=gastos-painel` e a `windowrule` do
+Hyprland casasse.
+
+**Resultado.** Não funcionou: sob Wayland o Chromium deriva o `app_id` do host
+da URL no modo `--app` (`brave-127.0.0.1__-Default`) independentemente do
+`--class`. E um perfil novo custa dezenas de segundos de onboarding, o que fez
+a janela parecer não abrir.
+
+**Correção.** Voltou ao lançamento simples e a `windowrule` passou a casar pela
+classe que o navegador realmente usa.
+
+---
+
+## 9. Revertida — painel flutuante
+
+**Tentativa.** `windowrule` com `float = on`, `center = on` e
+`size = 72% x 82%`, para o painel se comportar como widget, no espírito da
+waybar e do swaync.
+
+**Resultado.** Tirava o painel do layout do Hyprland e o deixava sobreposto às
+outras janelas — comportamento estranho num ambiente de tiling. Foi uma
+estética imposta ao ambiente errado.
+
+**Correção.** O padrão passou a ser não instalar regra nenhuma: o painel é uma
+janela comum. Quem quiser o comportamento antigo roda
+`GASTOS_JANELA=flutuante ./scripts/instalar.sh`.

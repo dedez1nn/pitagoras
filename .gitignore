@@ -1,0 +1,16 @@
+# Planilhas com dados reais não são versionadas — o banco é a fonte de verdade
+# e vive em ~/.local/share/gastos/. Só o fixture sintético dos testes entra.
+*.ods
+!tests/fixtures/*.ods
+.~lock.*#
+
+# Bancos e exports locais
+*.db
+*.db-wal
+*.db-shm
+
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/

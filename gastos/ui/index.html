@@ -1,0 +1,744 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ciclo</title>
+<style>
+/* ==========================================================
+   Painel de gastos — linguagem visual herdada de
+   ~/.config/waybar/style.css ([Extra] Liquid Glass.css).
+   Tema único e deliberado: vidro translúcido sobre o
+   wallpaper real do desktop, servido em /api/wallpaper.
+
+   Escala apertada de propósito: isto é um painel operado de
+   relance, não um documento lido em leitura corrida. A
+   navegação por abas existe para cada seção caber numa tela
+   sem scroll longo.
+   ========================================================== */
+:root{
+  --glass:rgba(255,255,255,0.09);
+  --glass-strong:rgba(255,255,255,0.22);
+  --brd:rgba(255,255,255,0.28);
+  --brd-strong:rgba(255,255,255,0.45);
+  --hair:rgba(255,255,255,0.10);
+  --ink:rgba(255,255,255,0.92);
+  --ink-2:rgba(255,255,255,0.75);
+  --ink-3:rgba(255,255,255,0.50);
+  --ink-4:rgba(255,255,255,0.32);
+  --good:#78FFB4;
+  --warn:#FFBE6E;
+  --crit:#FF6464;
+  --info:#96D2FF;
+  --lift:inset 0 1px 0 rgba(255,255,255,0.50),inset 0 -1px 0 rgba(0,0,0,0.10),
+         0 8px 24px rgba(0,0,0,0.35),0 2px 8px rgba(0,0,0,0.20);
+  --blur:blur(30px) saturate(180%);
+  --ease:cubic-bezier(0.4,0.0,0.2,1);
+  /* escala tipográfica */
+  --fs-micro:9.5px;
+  --fs-mini:10.5px;
+  --fs-sm:11.5px;
+  --fs-base:12.5px;
+  --fs-md:15px;
+  --fs-lg:18px;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;
+  font-family:'JetBrains Mono','JetBrainsMono Nerd Font',ui-monospace,monospace;
+  font-size:var(--fs-base);line-height:1.45;color:var(--ink);
+  background-color:#070C16;
+  background-image:
+    linear-gradient(rgba(7,12,22,0.62),rgba(7,12,22,0.78)),
+    url('/api/wallpaper');
+  background-size:cover;background-position:center;background-attachment:fixed;
+  -webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;
+}
+body.sem-wallpaper{
+  background-image:
+    radial-gradient(1100px 700px at 12% -8%,rgba(46,29,77,0.85),transparent 60%),
+    radial-gradient(900px 620px at 88% 4%,rgba(27,58,92,0.80),transparent 62%),
+    radial-gradient(1000px 800px at 62% 108%,rgba(16,64,62,0.75),transparent 60%);
+}
+.num{font-variant-numeric:tabular-nums}
+.eyebrow{font-size:var(--fs-micro);font-weight:500;letter-spacing:0.15em;
+  text-transform:uppercase;color:var(--ink-3)}
+:focus-visible{outline:2px solid var(--info);outline-offset:2px;border-radius:8px}
+button{font:inherit;color:inherit;cursor:pointer}
+
+.shell{
+  max-width:1060px;margin:14px auto 28px;
+  background-color:var(--glass);border:1px solid var(--brd);border-radius:20px;
+  box-shadow:var(--lift);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);
+  overflow:hidden;
+}
+
+/* ---------- barra de título ---------- */
+.titlebar{
+  display:flex;align-items:center;gap:10px;padding:9px 14px;
+  border-bottom:1px solid var(--hair);
+  background:linear-gradient(180deg,rgba(255,255,255,0.10),rgba(255,255,255,0));
+  flex-wrap:wrap;
+}
+.title{font-weight:700;letter-spacing:0.06em;font-size:var(--fs-sm)}
+select,.btn{
+  padding:4px 10px;border-radius:11px;background-color:rgba(255,255,255,0.10);
+  border:1px solid var(--brd);color:var(--ink);font:inherit;font-size:var(--fs-sm);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,0.30);transition:all .2s var(--ease);
+}
+select{-webkit-appearance:none;appearance:none;padding-right:22px;
+  background-image:linear-gradient(45deg,transparent 50%,var(--ink-3) 50%),
+                   linear-gradient(135deg,var(--ink-3) 50%,transparent 50%);
+  background-position:calc(100% - 12px) 10px,calc(100% - 8px) 10px;
+  background-size:4px 4px,4px 4px;background-repeat:no-repeat}
+select option{background:#0d1526;color:#fff}
+.btn:hover{background-color:rgba(255,255,255,0.18)}
+.btn.primario{background-color:rgba(150,210,255,0.16);border-color:rgba(150,210,255,0.34);color:var(--info)}
+.spacer{margin-left:auto}
+.kbd{font-size:var(--fs-micro);padding:1px 5px;border-radius:5px;
+  background:rgba(255,255,255,0.12);border:1px solid var(--brd);color:var(--ink-2)}
+
+/* ---------- navegação por abas ---------- */
+.nav{
+  display:flex;gap:2px;padding:6px 12px;
+  border-bottom:1px solid var(--hair);
+  background:rgba(255,255,255,0.04);
+  overflow-x:auto;
+}
+.tab{
+  display:flex;align-items:center;gap:7px;white-space:nowrap;
+  padding:5px 13px;border-radius:12px;border:1px solid transparent;
+  background:none;color:var(--ink-4);font-size:var(--fs-sm);font-weight:500;
+  transition:all .18s var(--ease);
+}
+.tab:hover{color:var(--ink-2);background-color:rgba(255,255,255,0.07)}
+.tab[aria-selected="true"]{
+  color:rgba(255,255,255,0.95);background-color:rgba(255,255,255,0.18);
+  border-color:rgba(255,255,255,0.30);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,0.45),0 2px 5px rgba(0,0,0,0.20);
+}
+.tab .badge{
+  font-size:var(--fs-micro);padding:0 5px;border-radius:7px;
+  background:rgba(255,255,255,0.14);color:var(--ink-3);
+}
+.tab[aria-selected="true"] .badge{background:rgba(255,255,255,0.22);color:var(--ink-2)}
+.tab .badge.alerta{background:rgba(255,100,100,0.22);color:var(--crit)}
+
+.painel{padding:16px 18px}
+.painel[hidden]{display:none}
+.bloco+.bloco{margin-top:16px;padding-top:16px;border-top:1px solid var(--hair)}
+
+/* ---------- visão geral ---------- */
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:end}
+.hero-money{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-top:5px}
+.big{font-weight:200;font-size:clamp(26px,3.4vw,38px);line-height:1;letter-spacing:-0.02em}
+.of{font-size:var(--fs-base);color:var(--ink-3)}
+.verdict{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:4px 11px;
+  border-radius:11px;font-size:var(--fs-sm);font-weight:500;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,0.20)}
+.verdict.crit{background-color:rgba(255,100,100,0.15);border:1px solid rgba(255,100,100,0.30);color:var(--crit)}
+.verdict.warn{background-color:rgba(255,190,110,0.15);border:1px solid rgba(255,190,110,0.30);color:var(--warn)}
+.verdict.good{background-color:rgba(120,255,180,0.13);border:1px solid rgba(120,255,180,0.28);color:var(--good)}
+.stat-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{padding:9px 11px;border-radius:13px;background-color:rgba(255,255,255,0.07);border:1px solid var(--hair)}
+.stat .v{font-weight:200;font-size:var(--fs-lg);line-height:1.15;margin-top:3px}
+.stat .s{font-size:var(--fs-micro);color:var(--ink-4);margin-top:2px}
+
+/* ---------- medidores ---------- */
+.meters{display:flex;flex-direction:column;gap:1px;margin-top:10px}
+.mrow{display:grid;grid-template-columns:96px minmax(0,1fr) 132px 46px;gap:11px;align-items:center;
+  padding:6px 8px;border-radius:11px;border:1px solid transparent;width:100%;text-align:left;
+  background:none;transition:background-color .18s var(--ease),border-color .18s var(--ease)}
+.mrow:hover{background-color:rgba(255,255,255,0.07)}
+.mrow.on{background-color:rgba(255,255,255,0.11);border-color:var(--brd)}
+.mname{font-size:var(--fs-mini);font-weight:500;letter-spacing:0.08em;
+  text-transform:uppercase;color:var(--ink-2)}
+.mrow.on .mname{color:var(--ink)}
+.track{position:relative;height:16px;border-radius:6px;background-color:rgba(255,255,255,0.07);
+  border:1px solid rgba(255,255,255,0.09);overflow:hidden}
+.fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px;width:0;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,0.30);transition:width .6s var(--ease)}
+.fill.good{background:linear-gradient(90deg,rgba(120,255,180,0.45),rgba(120,255,180,0.80))}
+.fill.warn{background:linear-gradient(90deg,rgba(255,190,110,0.45),rgba(255,190,110,0.85))}
+.fill.crit{background:linear-gradient(90deg,rgba(255,100,100,0.42),rgba(255,100,100,0.90))}
+.budget-line{position:absolute;top:-2px;bottom:-2px;border-left:1px dashed rgba(255,255,255,0.55);z-index:2}
+.mvals{font-size:var(--fs-sm);color:var(--ink-2);text-align:right;white-space:nowrap}
+.mvals b{font-weight:500;color:var(--ink)}
+.mpct{font-size:var(--fs-sm);font-weight:500;text-align:right}
+.mpct.good{color:var(--good)}.mpct.warn{color:var(--warn)}.mpct.crit{color:var(--crit)}
+.scale-key{display:flex;justify-content:flex-end;gap:13px;margin-top:8px;padding-right:8px;
+  font-size:var(--fs-micro);color:var(--ink-4);flex-wrap:wrap}
+.scale-key span{display:inline-flex;align-items:center;gap:5px}
+.swatch{width:9px;height:9px;border-radius:3px;box-shadow:inset 0 1px 0 rgba(255,255,255,0.30)}
+
+/* ---------- gráfico ---------- */
+.chart-wrap{position:relative;margin-top:10px}
+svg.burn{display:block;width:100%;height:158px;overflow:visible}
+.tip{position:absolute;pointer-events:none;opacity:0;transform:translate(-50%,-118%);
+  padding:6px 9px;border-radius:10px;white-space:nowrap;font-size:var(--fs-mini);line-height:1.5;
+  background-color:rgba(12,18,32,0.88);border:1px solid var(--brd);box-shadow:var(--lift);
+  -webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);transition:opacity .14s var(--ease);z-index:5}
+.tip .t-mut{color:var(--ink-3)}
+
+/* ---------- tabela ---------- */
+.sec-head{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  margin-bottom:9px;flex-wrap:wrap}
+.filter-chip{display:none;align-items:center;gap:6px;padding:2px 9px;border-radius:10px;
+  font-size:var(--fs-mini);background-color:rgba(150,210,255,0.14);
+  border:1px solid rgba(150,210,255,0.30);color:var(--info)}
+.filter-chip.show{display:inline-flex}
+.tbl-scroll{overflow-x:auto;max-height:min(58vh,470px);overflow-y:auto}
+table{width:100%;border-collapse:collapse;font-size:var(--fs-sm);min-width:400px}
+thead th{position:sticky;top:0;z-index:1;text-align:left;font-weight:500;
+  font-size:var(--fs-micro);letter-spacing:0.12em;text-transform:uppercase;
+  color:var(--ink-4);padding:0 8px 6px;
+  background-color:rgba(11,17,30,0.78);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+tbody td{padding:5px 8px;border-top:1px solid rgba(255,255,255,0.07);color:var(--ink-2)}
+tbody tr:hover td{background-color:rgba(255,255,255,0.05)}
+td.r,th.r{text-align:right}
+td.val{color:var(--ink);font-weight:500}
+td.dt{color:var(--ink-4);font-size:var(--fs-mini)}
+.del{opacity:0;padding:0 5px;border:none;background:none;color:var(--crit);font-size:var(--fs-sm);line-height:1}
+tr:hover .del,.del:focus-visible{opacity:.8}
+.del:hover{opacity:1}
+.tag{display:inline-block;padding:0 7px;border-radius:8px;font-size:var(--fs-micro);
+  font-weight:500;letter-spacing:0.05em;text-transform:uppercase;border:1px solid}
+.tag.lazer{color:var(--crit);background:rgba(255,100,100,0.12);border-color:rgba(255,100,100,0.26)}
+.tag.jogos{color:var(--warn);background:rgba(255,190,110,0.12);border-color:rgba(255,190,110,0.26)}
+.tag.educacao{color:var(--good);background:rgba(120,255,180,0.12);border-color:rgba(120,255,180,0.26)}
+.tag.assinaturas{color:var(--info);background:rgba(150,210,255,0.12);border-color:rgba(150,210,255,0.26)}
+.tag.investimento{color:var(--ink-3);background:rgba(255,255,255,0.08);border-color:var(--brd)}
+
+/* ---------- cartões ---------- */
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.card{padding:13px;border-radius:15px;background-color:rgba(255,255,255,0.07);border:1px solid var(--hair)}
+.sub-row{display:flex;justify-content:space-between;gap:8px;padding:4px 0;
+  font-size:var(--fs-sm);color:var(--ink-2)}
+.sub-row+.sub-row{border-top:1px solid rgba(255,255,255,0.06)}
+.sub-row .iof{font-size:var(--fs-micro);color:var(--ink-4);margin-left:5px}
+.sub-total{display:flex;justify-content:space-between;margin-top:8px;padding-top:8px;
+  border-top:1px solid var(--brd);font-size:var(--fs-base);font-weight:500;color:var(--ink)}
+.cdi-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:6px}
+.cdi-v{font-weight:200;font-size:var(--fs-md)}
+.note{font-size:var(--fs-mini);color:var(--ink-4);line-height:1.55;margin-top:8px}
+code{padding:1px 5px;border-radius:5px;background:rgba(255,255,255,0.10);
+  border:1px solid var(--hair);color:var(--ink-2);font-size:0.95em}
+input[type=text]{width:100%;padding:7px 10px;border-radius:10px;background-color:rgba(0,0,0,0.22);
+  border:1px solid var(--brd);color:var(--ink);font:inherit;font-size:var(--fs-base)}
+input[type=text]::placeholder{color:var(--ink-4)}
+input[type=text]:focus{outline:none;border-color:var(--brd-strong);background-color:rgba(0,0,0,0.32)}
+.parc-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:7px}
+.parc-out{margin-top:10px;font-size:var(--fs-mini);line-height:1.65;color:var(--ink-2)}
+.parc-out .win{color:var(--good);font-weight:500}
+.parc-out .lose{color:var(--crit)}
+
+/* ---------- overlay ---------- */
+.scrim{position:fixed;inset:0;z-index:80;display:flex;align-items:flex-start;justify-content:center;
+  padding-top:15vh;background:rgba(4,7,14,0.45);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+  opacity:0;pointer-events:none;transition:opacity .18s var(--ease)}
+.scrim.open{opacity:1;pointer-events:auto}
+.rofi{width:min(520px,92vw);padding:14px;border-radius:20px;background-color:rgba(255,255,255,0.11);
+  border:1px solid var(--brd-strong);box-shadow:var(--lift);
+  -webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);
+  transform:translateY(-10px) scale(.98);transition:transform .22s var(--ease)}
+.scrim.open .rofi{transform:none}
+.rofi input{font-size:var(--fs-md);padding:9px 12px;border-radius:12px}
+.parse{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:11px}
+.pfield{padding:7px 10px;border-radius:11px;background-color:rgba(255,255,255,0.07);border:1px solid var(--hair)}
+.pfield .pv{font-size:var(--fs-base);margin-top:2px}
+.pfield .pv.guess{color:var(--info)}
+.pfield .pv.empty{color:var(--ink-4)}
+.rofi-foot{display:flex;justify-content:space-between;gap:10px;margin-top:11px;
+  font-size:var(--fs-mini);color:var(--ink-4)}
+.rofi-erro{margin-top:8px;font-size:var(--fs-mini);color:var(--crit);min-height:1em}
+.toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,14px);z-index:90;
+  padding:7px 13px;border-radius:13px;font-size:var(--fs-sm);opacity:0;pointer-events:none;
+  background-color:rgba(12,18,32,0.88);border:1px solid var(--brd);box-shadow:var(--lift);
+  -webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);transition:all .22s var(--ease)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.vazio{padding:44px 18px;text-align:center;color:var(--ink-3);font-size:var(--fs-base);line-height:1.9}
+.vazio code{color:var(--info)}
+
+@media (max-width:820px){
+  .hero,.grid2{grid-template-columns:1fr;gap:14px}
+  .mrow{grid-template-columns:78px minmax(0,1fr) 96px;gap:8px}
+  .mpct{display:none}
+  .cdi-grid{grid-template-columns:1fr}
+  .tab{padding:5px 10px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main class="shell">
+  <div class="titlebar">
+    <span class="title">CICLO</span>
+    <select id="sel-ciclo" aria-label="Escolher ciclo"></select>
+    <span id="periodo" style="font-size:var(--fs-sm);color:var(--ink-3)"></span>
+    <span class="spacer"></span>
+    <button class="btn primario" id="b-add">+ lançar <span class="kbd">a</span></button>
+    <button class="btn" id="b-reload" title="Recarregar" aria-label="Recarregar">↻</button>
+  </div>
+
+  <nav class="nav" id="nav" role="tablist" aria-label="Seções do painel"></nav>
+
+  <div id="app"></div>
+</main>
+
+<div class="scrim" id="scrim">
+  <div class="rofi" role="dialog" aria-modal="true" aria-label="Lançar gasto">
+    <input type="text" id="qa" autocomplete="off" spellcheck="false"
+           placeholder="ifood 40,69 lazer" aria-label="Linha do lançamento">
+    <div class="parse">
+      <div class="pfield"><div class="eyebrow">Nome</div><div class="pv empty" id="p-nome">—</div></div>
+      <div class="pfield"><div class="eyebrow">Valor</div><div class="pv empty num" id="p-valor">—</div></div>
+      <div class="pfield"><div class="eyebrow">Categoria</div><div class="pv empty" id="p-cat">—</div></div>
+    </div>
+    <div class="rofi-erro" id="qa-erro"></div>
+    <div class="rofi-foot">
+      <span>Categoria omitida? Chuta pelo histórico.</span>
+      <span><span class="kbd">Enter</span> lança · <span class="kbd">Esc</span> fecha</span>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const BRL = c => (c/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const RS  = c => 'R$ ' + BRL(c);
+const esc = s => String(s).replace(/[&<>"']/g, m =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const dbr = iso => { const [Y,M,D]=iso.split('-'); return `${D}/${M}`; };
+/* pt-BR usa vírgula decimal; toFixed devolve ponto. */
+const PCT = (n,d=1) => n.toFixed(d).replace('.',',') + '%';
+const NUM = (n,d=2) => n.toFixed(d).replace('.',',');
+
+const ABAS = [
+  {id:'ciclo',       rotulo:'Ciclo'},
+  {id:'lancamentos', rotulo:'Lançamentos'},
+  {id:'assinaturas', rotulo:'Assinaturas'},
+  {id:'investir',    rotulo:'Investir'},
+];
+
+let ESTADO = null, FILTRO = null, CICLO = null, ABA = null;
+
+function toast(msg, erro){
+  const t = $('#toast');
+  t.textContent = msg;
+  t.style.color = erro ? 'var(--crit)' : 'var(--ink)';
+  t.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(()=>t.classList.remove('show'), 2600);
+}
+
+async function carregar(rotulo){
+  const url = '/api/estado' + (rotulo ? '?ciclo='+encodeURIComponent(rotulo) : '');
+  const r = await fetch(url);
+  ESTADO = await r.json();
+  CICLO = ESTADO.vazio ? null : ESTADO.ciclo.rotulo;
+  document.body.classList.toggle('sem-wallpaper', !ESTADO.wallpaper);
+  render();
+}
+
+/* ---------------------------------------------------------------- abas */
+function renderNav(){
+  const nav = $('#nav');
+  if (ESTADO.vazio){ nav.innerHTML=''; return; }
+
+  const estouradas = ESTADO.categorias.filter(c=>c.estado==='crit'&&c.orcado_cents>0).length;
+  const contagem = {
+    ciclo:       estouradas ? {txt:String(estouradas), alerta:true} : null,
+    lancamentos: {txt:String(ESTADO.totais.n)},
+    assinaturas: {txt:String(ESTADO.assinaturas.length)},
+    investir:    null,
+  };
+
+  nav.innerHTML = ABAS.map(a=>{
+    const c = contagem[a.id];
+    return `<button class="tab" role="tab" id="tab-${a.id}"
+      aria-selected="${a.id===ABA}" aria-controls="painel-${a.id}"
+      tabindex="${a.id===ABA?0:-1}" data-aba="${a.id}">
+      ${esc(a.rotulo)}${c?`<span class="badge${c.alerta?' alerta':''}">${c.txt}</span>`:''}
+    </button>`;
+  }).join('');
+
+  nav.querySelectorAll('.tab').forEach(b=>{
+    b.addEventListener('click', ()=>irPara(b.dataset.aba));
+  });
+  /* Setas navegam entre abas, como manda o padrão de tablist. */
+  nav.addEventListener('keydown', e=>{
+    const i = ABAS.findIndex(a=>a.id===ABA);
+    let alvo = null;
+    if (e.key==='ArrowRight') alvo = ABAS[(i+1)%ABAS.length].id;
+    else if (e.key==='ArrowLeft') alvo = ABAS[(i-1+ABAS.length)%ABAS.length].id;
+    else if (e.key==='Home') alvo = ABAS[0].id;
+    else if (e.key==='End') alvo = ABAS[ABAS.length-1].id;
+    if (alvo){ e.preventDefault(); irPara(alvo); $('#tab-'+alvo).focus(); }
+  });
+}
+
+function irPara(id, mexerNoHash=true){
+  if (!ABAS.some(a=>a.id===id)) id = ABAS[0].id;
+  ABA = id;
+  ABAS.forEach(a=>{
+    const t = $('#tab-'+a.id), p = $('#painel-'+a.id);
+    if (t){ t.setAttribute('aria-selected', String(a.id===id)); t.tabIndex = a.id===id?0:-1; }
+    if (p) p.hidden = a.id!==id;
+  });
+  /* A aba vive na URL: dá link direto para uma seção e faz o botão voltar do
+     navegador andar entre elas em vez de sair do painel. */
+  if (mexerNoHash && location.hash.slice(1) !== id){
+    history.replaceState(null, '', '#'+id);
+  }
+}
+
+function abaDaURL(){
+  const h = location.hash.slice(1);
+  return ABAS.some(a=>a.id===h) ? h : ABAS[0].id;
+}
+window.addEventListener('hashchange', ()=>irPara(abaDaURL(), false));
+
+/* ------------------------------------------------------------- render */
+function render(){
+  const sel = $('#sel-ciclo');
+  sel.innerHTML = (ESTADO.ciclos||[]).map(c =>
+    `<option value="${esc(c)}"${c===CICLO?' selected':''}>${esc(c)}</option>`).join('');
+
+  if (ESTADO.vazio){
+    $('#periodo').textContent = '';
+    $('#nav').innerHTML = '';
+    $('#app').innerHTML = `<div class="vazio">
+      Nenhum ciclo cadastrado ainda.<br>
+      Importe a planilha com <code>gastos importar planilha.ods</code><br>
+      ou crie um ciclo com <code>gastos ciclo novo Set-26</code>.</div>`;
+    return;
+  }
+
+  const {ciclo:c, totais:t, categorias, lancamentos, serie, assinaturas, indicadores:ind} = ESTADO;
+  $('#periodo').textContent = `${dbr(c.inicio)} → ${dbr(c.fim)}`;
+
+  const restam = c.restam;
+  const prazo = restam > 0 ? `fecha em ${restam} dia${restam>1?'s':''}`
+              : restam === 0 ? 'fecha hoje' : 'ciclo encerrado';
+  const mediaDia = c.dia_corrido ? Math.round(t.total_cents / c.dia_corrido) : 0;
+  const tetoDia  = c.dias ? Math.round(t.recebimento_cents / c.dias) : 0;
+
+  const verdict = t.saldo_cents < 0
+    ? `<div class="verdict crit">estourou ${RS(-t.saldo_cents)} · ${PCT(t.pct)} do recebimento</div>`
+    : `<div class="verdict ${t.estado}">sobram ${RS(t.saldo_cents)} · ${prazo}</div>`;
+
+  /* Escala compartilhada entre as categorias, com o orçamento (100%) num
+     único traço — assim as barras são comparáveis entre si. */
+  const maxPct = Math.max(120, ...categorias.map(x => x.pct_do_orcamento));
+  const ESC = Math.ceil(maxPct/10)*10;
+
+  const totalSubs = assinaturas.reduce((s,a)=>s+a.valor_cents+a.iof_cents,0);
+
+  $('#app').innerHTML = `
+  <section class="painel" id="painel-ciclo" role="tabpanel" aria-labelledby="tab-ciclo">
+    <div class="bloco">
+      <div class="hero">
+        <div>
+          <div class="eyebrow">Gasto no ciclo</div>
+          <div class="hero-money">
+            <span class="big num">${RS(t.total_cents)}</span>
+            <span class="of num">de ${RS(t.recebimento_cents)}</span>
+          </div>
+          ${verdict}
+        </div>
+        <div class="stat-row">
+          <div class="stat"><div class="eyebrow">Lançamentos</div>
+            <div class="v num">${t.n}</div><div class="s">em ${c.dias} dias</div></div>
+          <div class="stat"><div class="eyebrow">Média/dia</div>
+            <div class="v num">${BRL(mediaDia)}</div><div class="s">teto ${BRL(tetoDia)}</div></div>
+          <div class="stat"><div class="eyebrow">IOF pago</div>
+            <div class="v num">${BRL(t.iof_cents)}</div><div class="s">compras em USD</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bloco">
+      <div class="sec-head"><div class="eyebrow">Orçamento por categoria</div>
+        <div class="eyebrow" style="color:var(--ink-4)">clique filtra os lançamentos</div></div>
+      <div class="meters">
+        ${categorias.map(r => `
+          <button class="mrow${FILTRO===r.id?' on':''}" data-cat="${esc(r.id)}" type="button"
+            aria-label="${esc(r.nome)}: ${RS(r.gasto_cents)} de ${RS(r.orcado_cents)}">
+            <span class="mname">${esc(r.nome)}</span>
+            <span class="track">
+              <span class="fill ${r.estado}" data-w="${Math.min(r.pct_do_orcamento,ESC)/ESC*100}"></span>
+              <span class="budget-line" style="left:${100/ESC*100}%"></span>
+            </span>
+            <span class="mvals"><b class="num">${RS(r.gasto_cents)}</b>
+              <span style="color:var(--ink-4)">/ ${BRL(r.orcado_cents)}</span></span>
+            <span class="mpct ${r.estado} num">${PCT(r.pct_do_orcamento,0)}</span>
+          </button>`).join('')}
+      </div>
+      <div class="scale-key">
+        <span><i class="swatch" style="background:rgba(120,255,180,.75)"></i>dentro</span>
+        <span><i class="swatch" style="background:rgba(255,190,110,.8)"></i>no limite</span>
+        <span><i class="swatch" style="background:rgba(255,100,100,.85)"></i>estourou</span>
+        <span><i style="width:11px;border-top:1px dashed rgba(255,255,255,.55);display:inline-block"></i>orçamento</span>
+      </div>
+    </div>
+
+    <div class="bloco">
+      <div class="sec-head">
+        <div class="eyebrow">Queima do ciclo</div>
+        <div class="eyebrow" style="color:var(--ink-4)">ritmo ideal ${RS(tetoDia)}/dia</div>
+      </div>
+      <div class="chart-wrap">
+        <svg class="burn" id="burn" role="img" aria-label="Gasto acumulado do ciclo"></svg>
+        <div class="tip" id="tip"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="painel" id="painel-lancamentos" role="tabpanel" aria-labelledby="tab-lancamentos" hidden>
+    <div class="sec-head"><div class="eyebrow">Lançamentos do ciclo</div>
+      <button class="filter-chip${FILTRO?' show':''}" id="clearf">✕ ${
+        FILTRO ? esc((categorias.find(x=>x.id===FILTRO)||{}).nome||'') : ''}</button></div>
+    <div class="tbl-scroll"><table>
+      <thead><tr><th>Data</th><th>Nome</th><th>Categoria</th>
+        <th class="r">IOF</th><th class="r">Valor</th><th></th></tr></thead>
+      <tbody>${lancamentos.filter(l=>!FILTRO||l.categoria_id===FILTRO).map(l => `
+        <tr><td class="dt num">${dbr(l.data)}</td>
+          <td>${esc(l.nome)}</td>
+          <td><span class="tag ${esc(l.categoria_id)}">${esc(l.categoria_nome)}</span></td>
+          <td class="r num" style="color:${l.iof_cents?'var(--ink-3)':'var(--ink-4)'}">${
+            l.iof_cents?BRL(l.iof_cents):'—'}</td>
+          <td class="r val num">${BRL(l.valor_cents)}</td>
+          <td class="r"><button class="del" data-del="${l.id}"
+              title="Remover" aria-label="Remover ${esc(l.nome)}">✕</button></td></tr>`).join('')}
+      </tbody></table></div>
+  </section>
+
+  <section class="painel" id="painel-assinaturas" role="tabpanel" aria-labelledby="tab-assinaturas" hidden>
+    <div class="grid2">
+      <div class="card">
+        <div class="eyebrow">Recorrentes</div>
+        <div style="margin-top:8px">${assinaturas.map(a => `
+          <div class="sub-row"><span>${esc(a.nome)}${
+            a.iof_cents?`<span class="iof">+${BRL(a.iof_cents)} IOF</span>`:''}</span>
+            <span class="num">${BRL(a.valor_cents)}</span></div>`).join('')
+          || '<div class="note">nenhuma cadastrada</div>'}</div>
+        ${assinaturas.length?`<div class="sub-total"><span>Total</span>
+          <span class="num">${RS(totalSubs)}</span></div>`:''}
+      </div>
+      <div class="card">
+        <div class="eyebrow">Como funciona</div>
+        <p class="note">São lançadas automaticamente a cada
+          <code>gastos ciclo novo</code>, cada uma com seu IOF — na planilha isso
+          era um lançamento agregado digitado à mão.</p>
+        <p class="note">Peso no ciclo: ${PCT(t.recebimento_cents?totalSubs/t.recebimento_cents*100:0)}
+          do recebimento.</p>
+        <p class="note">Para cadastrar outra:<br>
+          <code>gastos assinaturas add Nome 19,90 --iof 1,27</code></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="painel" id="painel-investir" role="tabpanel" aria-labelledby="tab-investir" hidden>
+    <div class="grid2">
+      <div class="card">
+        <div class="eyebrow">Indicadores · Banco Central</div>
+        <div class="cdi-grid">
+          ${['cdi','selic','ipca'].map(k=>`<div>
+            <div class="eyebrow">${k.toUpperCase()}</div>
+            <div class="cdi-v num">${ind[k]&&ind[k].valor!=null?PCT(ind[k].valor,2):'—'}</div>
+            <div class="s" style="font-size:var(--fs-micro);color:var(--ink-4)">${
+              k==='ipca'?'a.m.':'a.a.'} · ${ind[k]?ind[k].origem:''}</div></div>`).join('')}
+        </div>
+        <p class="note">Séries SGS 4389, 432 e 433, em cache local por 12h.</p>
+      </div>
+      <div class="card">
+        <div class="eyebrow">Parcelar ou pagar à vista?</div>
+        <div style="margin-top:8px"><input type="text" id="pc-valor"
+          placeholder="valor à vista · 5828,57" aria-label="Valor à vista"></div>
+        <div class="parc-grid">
+          <input type="text" id="pc-n" placeholder="parcelas · 11" aria-label="Número de parcelas">
+          <input type="text" id="pc-pmt" placeholder="parcela · 529,87" aria-label="Valor da parcela">
+        </div>
+        <button class="btn" id="pc-go" style="margin-top:8px;width:100%">calcular</button>
+        <div class="parc-out" id="pc-out"></div>
+      </div>
+    </div>
+  </section>`;
+
+  renderNav();
+  irPara(ABA || abaDaURL());
+  requestAnimationFrame(()=>document.querySelectorAll('.fill').forEach(f=>{
+    f.style.width = f.dataset.w + '%';
+  }));
+  desenharQueima(serie, t.recebimento_cents);
+  ligarEventos();
+}
+
+/* ------------------------------------------------------- gráfico burn */
+function desenharQueima(serie, recebimento){
+  const svg = $('#burn'), tip = $('#tip');
+  if (!svg || !serie.length) return;
+  const W=1000,H=158,PL=8,PR=8,PT=12,PB=22;
+  const N = serie.length - 1;
+  const pico = Math.max(recebimento, ...serie.map(s=>s.acumulado_cents));
+  const MAXY = pico * 1.12 || 1;
+  const X = i => PL + (N ? i/N : 0) * (W-PL-PR);
+  const Y = v => PT + (1 - v/MAXY) * (H-PT-PB);
+
+  const linha = serie.map((s,i)=>`${i?'L':'M'}${X(i).toFixed(1)},${Y(s.acumulado_cents).toFixed(1)}`).join('');
+  const area  = `${linha}L${X(N).toFixed(1)},${Y(0)}L${X(0).toFixed(1)},${Y(0)}Z`;
+  const fim   = serie[N].acumulado_cents;
+  const cor   = fim > recebimento ? '#FF6464' : '#78FFB4';
+
+  const ticks=[...new Set([0,Math.round(N*0.25),Math.round(N*0.5),Math.round(N*0.75),N])];
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  svg.setAttribute('preserveAspectRatio','none');
+  svg.innerHTML = `
+    <defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${cor}" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="${cor}" stop-opacity="0.02"/></linearGradient></defs>
+    <line x1="${PL}" y1="${Y(recebimento)}" x2="${W-PR}" y2="${Y(recebimento)}"
+      stroke="rgba(255,255,255,0.30)" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
+    <path d="M${X(0)},${Y(0)}L${X(N).toFixed(1)},${Y(recebimento).toFixed(1)}" fill="none"
+      stroke="rgba(255,255,255,0.22)" stroke-width="2" stroke-dasharray="5 6" vector-effect="non-scaling-stroke"/>
+    <path d="${area}" fill="url(#ag)"/>
+    <path d="${linha}" fill="none" stroke="${cor}" stroke-width="2" stroke-linejoin="round"
+      stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+    <circle cx="${X(N)}" cy="${Y(fim)}" r="4" fill="${cor}" stroke="rgba(7,12,22,0.9)"
+      stroke-width="2" vector-effect="non-scaling-stroke"/>
+    ${ticks.map(i=>`<text x="${X(i)}" y="${H-6}" fill="rgba(255,255,255,0.32)" font-size="9"
+      font-family="JetBrains Mono,monospace"
+      text-anchor="${i===0?'start':i===N?'end':'middle'}">${dbr(serie[i].data)}</text>`).join('')}
+    <text x="${W-PR}" y="${Y(recebimento)-6}" fill="rgba(255,255,255,0.45)" font-size="9"
+      font-family="JetBrains Mono,monospace" text-anchor="end">orçamento ${RS(recebimento)}</text>`;
+
+  const cross=document.createElementNS('http://www.w3.org/2000/svg','line');
+  cross.setAttribute('stroke','rgba(255,255,255,0.40)');cross.setAttribute('stroke-width','1');
+  cross.setAttribute('vector-effect','non-scaling-stroke');
+  cross.setAttribute('y1',PT);cross.setAttribute('y2',H-PB);cross.style.opacity='0';
+  const dot=document.createElementNS('http://www.w3.org/2000/svg','circle');
+  dot.setAttribute('r','4');dot.setAttribute('fill',cor);
+  dot.setAttribute('stroke','rgba(7,12,22,0.9)');dot.setAttribute('stroke-width','2');
+  dot.setAttribute('vector-effect','non-scaling-stroke');dot.style.opacity='0';
+  svg.appendChild(cross);svg.appendChild(dot);
+
+  let cur=null;
+  svg.addEventListener('pointermove', ev=>{
+    const r=svg.getBoundingClientRect();
+    const i=Math.max(0,Math.min(N,Math.round(((ev.clientX-r.left)/r.width*W-PL)/(W-PL-PR)*N)));
+    if(i===cur)return; cur=i;
+    cross.setAttribute('x1',X(i));cross.setAttribute('x2',X(i));cross.style.opacity='1';
+    dot.setAttribute('cx',X(i));dot.setAttribute('cy',Y(serie[i].acumulado_cents));dot.style.opacity='1';
+    const ideal=recebimento*(N?i/N:0), dif=serie[i].acumulado_cents-ideal;
+    tip.innerHTML=`<b>${dbr(serie[i].data)}</b> · dia ${i}<br>acumulado <b>${RS(serie[i].acumulado_cents)}</b><br>
+      <span class="t-mut">ideal ${RS(Math.round(ideal))} · ${dif>=0?'+':'−'}${RS(Math.abs(Math.round(dif)))}</span>`;
+    tip.style.left=(X(i)/W*r.width)+'px';
+    tip.style.top=(Y(serie[i].acumulado_cents)/H*r.height)+'px';
+    tip.style.opacity='1';
+  });
+  svg.addEventListener('pointerleave',()=>{
+    tip.style.opacity='0';cross.style.opacity='0';dot.style.opacity='0';cur=null;
+  });
+}
+
+/* ---------------------------------------------------------- interação */
+function ligarEventos(){
+  document.querySelectorAll('.mrow').forEach(m=>m.addEventListener('click',()=>{
+    const jaFiltrado = FILTRO===m.dataset.cat;
+    FILTRO = jaFiltrado ? null : m.dataset.cat;
+    /* Filtrar por categoria é um gesto para ver os lançamentos dela; leva
+       junto para a aba onde eles estão. */
+    if (!jaFiltrado) ABA = 'lancamentos';
+    render();
+  }));
+  const cf=$('#clearf'); if(cf) cf.addEventListener('click',()=>{FILTRO=null;render();});
+
+  document.querySelectorAll('[data-del]').forEach(b=>b.addEventListener('click',async ()=>{
+    const r = await fetch('/api/lancamento/'+b.dataset.del,{method:'DELETE'});
+    const j = await r.json();
+    if(j.ok){ ESTADO=j.estado; render(); toast('lançamento removido'); }
+    else toast(j.erro||'não deu para remover', true);
+  }));
+
+  const go=$('#pc-go');
+  if(go) go.addEventListener('click', async ()=>{
+    const valor=$('#pc-valor').value.trim(), n=$('#pc-n').value.trim(), pmt=$('#pc-pmt').value.trim();
+    const out=$('#pc-out');
+    if(!valor||!n||!pmt){ out.innerHTML='<span class="lose">preencha valor, parcelas e parcela</span>'; return; }
+    out.textContent='calculando…';
+    const r=await fetch('/api/parcela',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({valor, opcoes:[{n, pmt}]})});
+    const j=await r.json();
+    if(!j.ok){ out.innerHTML=`<span class="lose">${esc(j.erro)}</span>`; return; }
+    const m=j.melhor;
+    const taxa=j.cenarios.find(c=>c.taxa_implicita!=null&&c.nome!=='À vista');
+    out.innerHTML = `
+      <div>CDI ${PCT(j.cdi*100,2)} a.a. · juros embutidos
+        <b>${taxa?PCT(taxa.taxa_implicita*100,2):'0,00%'} a.m.</b></div>
+      <div style="margin-top:5px">${m.nome==='À vista'
+        ? '<span class="lose">pagar à vista é melhor</span>'
+        : `<span class="win">vale parcelar</span> — ganho de R$ ${NUM(m.saldo_final)}
+           comprando no ${esc(m.timing)}`}</div>`;
+  });
+}
+
+$('#sel-ciclo').addEventListener('change', e => carregar(e.target.value));
+$('#b-reload').addEventListener('click', () => carregar(CICLO));
+$('#b-add').addEventListener('click', abrirQA);
+
+/* ------------------------------------------------- lançamento rápido */
+const scrim=$('#scrim'), qa=$('#qa');
+function abrirQA(){ scrim.classList.add('open'); qa.value=''; $('#qa-erro').textContent='';
+  previa(); setTimeout(()=>qa.focus(),60); }
+function fecharQA(){ scrim.classList.remove('open'); qa.blur(); }
+scrim.addEventListener('click', e=>{ if(e.target===scrim) fecharQA(); });
+document.addEventListener('keydown', e=>{
+  if(e.key==='Escape') fecharQA();
+  else if(e.key==='a' && !scrim.classList.contains('open')
+          && !['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName)){
+    e.preventDefault(); abrirQA();
+  }
+});
+qa.addEventListener('input', previa);
+qa.addEventListener('keydown', async e=>{
+  if(e.key!=='Enter') return;
+  const linha=qa.value.trim(); if(!linha) return;
+  const r=await fetch('/api/lancamento',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({linha})});
+  const j=await r.json();
+  if(j.ok){ ESTADO=j.estado; CICLO=ESTADO.ciclo.rotulo; FILTRO=null; render(); fecharQA(); toast('lançado'); }
+  else $('#qa-erro').textContent = j.erro || 'não deu para lançar';
+});
+
+/* Prévia local do parse — só para dar retorno enquanto digita; quem decide
+   de verdade é o parser do servidor, que é o mesmo usado pela CLI. */
+function previa(){
+  const cats = (ESTADO&&ESTADO.categorias)||[];
+  const s = x => x.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  const mapa = {};
+  cats.forEach(c=>{ mapa[s(c.id)]=c; mapa[s(c.nome)]=c; });
+  const toks = qa.value.trim().split(/\s+/).filter(Boolean);
+  let valor=null, cat=null; const nome=[];
+  for(const t of toks){
+    if(/^r\$?$/i.test(t)) continue;
+    const n=t.replace(/[R$]/gi,'').replace(/\./g,'').replace(',','.');
+    if(valor===null && /^\d+(\.\d{1,2})?$/.test(n)){ valor=parseFloat(n); continue; }
+    const k=s(t);
+    if(!cat && mapa[k]){ cat=mapa[k]; continue; }
+    if(/^\d{1,2}\/\d{1,2}(\/\d{2,4})?$/.test(t)||['hoje','ontem','anteontem'].includes(k)) continue;
+    nome.push(t);
+  }
+  const set=(id,txt,cls)=>{ const el=$(id); el.textContent=txt; el.className='pv'+(cls?' '+cls:''); };
+  set('#p-nome', nome.join(' ')||'—', nome.length?'':'empty');
+  set('#p-valor', valor!==null?'R$ '+valor.toLocaleString('pt-BR',{minimumFractionDigits:2}):'—',
+      valor!==null?'num':'empty num');
+  set('#p-cat', cat?cat.nome:'—', cat?'':'empty');
+}
+
+carregar();
+</script>
+</body>
+</html>

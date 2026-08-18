@@ -1,0 +1,255 @@
+"""Servidor do painel.
+
+http.server da stdlib em vez de um framework: o painel tem meia dúzia de rotas,
+não precisa de ASGI, e assim o pacote continua sem dependências — o que importa
+porque este processo é iniciado a partir de um clique na waybar e precisa
+responder na hora.
+
+Escuta só em 127.0.0.1 por padrão. São dados financeiros; expor na rede é uma
+escolha explícita, não o padrão.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import webbrowser
+from datetime import date
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from . import db, indicadores, juros
+from .config import DIA_FECHAMENTO, DIA_VENCIMENTO, PORTA_PAINEL
+from .money import parse as parse_money
+from .parser import mapa_categorias, parse_linha
+
+RAIZ_UI = Path(__file__).parent / "ui"
+HYPRPAPER = Path.home() / ".config/hypr/hyprpaper.conf"
+EXT_IMAGEM = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+              ".webp": "image/webp", ".jxl": "image/jxl", ".bmp": "image/bmp"}
+
+
+def _wallpaper() -> Path | None:
+    """Lê o wallpaper ativo do hyprpaper.conf.
+
+    O painel usa a mesma imagem de fundo do desktop, então os painéis de vidro
+    ficam sobre o wallpaper de verdade em vez de um gradiente inventado — é o
+    que faz o blur parecer contínuo com a waybar.
+    """
+    if not HYPRPAPER.is_file():
+        return None
+    try:
+        linhas = HYPRPAPER.read_text(errors="replace").splitlines()
+    except OSError:
+        return None
+
+    candidatos = []
+    for linha in linhas:
+        limpa = linha.split("#", 1)[0].strip()
+        chave, sep, valor = limpa.partition("=")
+        if sep and chave.strip() in ("path", "preload"):
+            candidatos.append(valor.strip().split(",")[-1].strip())
+
+    for bruto in reversed(candidatos):
+        caminho = Path(bruto).expanduser()
+        if caminho.is_file() and caminho.suffix.lower() in EXT_IMAGEM:
+            return caminho
+    return None
+
+
+def _estado(con, rotulo: str | None = None) -> dict:
+    c = db.obter_ciclo(con, rotulo) if rotulo else db.ciclo_atual(con)
+    if c is None:
+        return {"vazio": True, "ciclos": []}
+
+    resumo = db.resumo_categorias(con, c["id"])
+    tot = db.totais_ciclo(con, c["id"])
+    fim = date.fromisoformat(c["fim"])
+    inicio = date.fromisoformat(c["inicio"])
+    hoje = date.today()
+
+    return {
+        "vazio": False,
+        "ciclo": {
+            "rotulo": c["rotulo"], "inicio": c["inicio"], "fim": c["fim"],
+            "recebimento_cents": c["recebimento_cents"],
+            "dias": (fim - inicio).days + 1,
+            "dia_corrido": max(0, min((fim - inicio).days + 1, (hoje - inicio).days + 1)),
+            "restam": (fim - hoje).days,
+        },
+        "totais": tot,
+        "categorias": resumo,
+        "lancamentos": [dict(r) for r in db.listar_lancamentos(con, c["id"])],
+        "serie": db.serie_diaria(con, c["id"]),
+        "assinaturas": [dict(a) for a in db.listar_assinaturas(con)],
+        "indicadores": indicadores.todos(con),
+        "ciclos": [r["rotulo"] for r in db.listar_ciclos(con)],
+        "historico": db.historico_mensal(con),
+        "wallpaper": _wallpaper() is not None,
+    }
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "gastos"
+
+    def log_message(self, *a):  # o painel não polui o terminal
+        pass
+
+    # ------------------------------------------------------------ util
+    def _json(self, dados, status: int = 200) -> None:
+        corpo = json.dumps(dados, ensure_ascii=False, default=str).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(corpo)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(corpo)
+
+    def _arquivo(self, nome: str) -> None:
+        caminho = (RAIZ_UI / nome).resolve()
+        if not caminho.is_file() or RAIZ_UI.resolve() not in caminho.parents:
+            self.send_error(404)
+            return
+        tipo = {".html": "text/html", ".css": "text/css",
+                ".js": "text/javascript"}.get(caminho.suffix, "application/octet-stream")
+        corpo = caminho.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", f"{tipo}; charset=utf-8")
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        self.wfile.write(corpo)
+
+    def _corpo_json(self) -> dict:
+        n = int(self.headers.get("Content-Length") or 0)
+        if not n:
+            return {}
+        try:
+            return json.loads(self.rfile.read(n).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return {}
+
+    # -------------------------------------------------------------- GET
+    def do_GET(self) -> None:
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
+
+        if u.path in ("/", "/index.html"):
+            return self._arquivo("index.html")
+
+        if u.path == "/api/estado":
+            with db.sessao() as con:
+                return self._json(_estado(con, (q.get("ciclo") or [None])[0]))
+
+        if u.path == "/api/wallpaper":
+            wp = _wallpaper()
+            if wp is None:
+                self.send_error(404)
+                return
+            try:
+                corpo = wp.read_bytes()
+            except OSError:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", EXT_IMAGEM[wp.suffix.lower()])
+            self.send_header("Content-Length", str(len(corpo)))
+            self.send_header("Cache-Control", "max-age=3600")
+            self.end_headers()
+            self.wfile.write(corpo)
+            return
+
+        if u.path == "/api/indicadores":
+            with db.sessao() as con:
+                return self._json(indicadores.todos(con, forcar="atualizar" in q))
+
+        self.send_error(404)
+
+    # ------------------------------------------------------------- POST
+    def do_POST(self) -> None:
+        u = urlparse(self.path)
+        dados = self._corpo_json()
+
+        if u.path == "/api/lancamento":
+            with db.sessao() as con:
+                cats = db.listar_categorias(con)
+                if dados.get("linha"):
+                    l = parse_linha(
+                        dados["linha"], mapa_categorias(cats),
+                        sugerir=lambda n: db.sugerir_categoria(con, n),
+                    )
+                    if not l.completo:
+                        falta = ("valor" if l.valor_cents is None else
+                                 "nome" if not l.nome else "categoria")
+                        return self._json({"ok": False, "erro": f"faltou informar: {falta}"}, 400)
+                    nome, valor, cat = l.nome, l.valor_cents, l.categoria_id
+                    quando, iof = l.data, l.iof_cents
+                else:
+                    try:
+                        nome = str(dados["nome"]).strip()
+                        valor = parse_money(dados["valor"])
+                        cat = str(dados["categoria"])
+                        iof = parse_money(dados.get("iof") or 0)
+                        quando = (date.fromisoformat(dados["data"])
+                                  if dados.get("data") else date.today())
+                    except (KeyError, ValueError) as e:
+                        return self._json({"ok": False, "erro": f"campo inválido: {e}"}, 400)
+
+                if not any(c["id"] == cat for c in cats):
+                    return self._json({"ok": False, "erro": f"categoria desconhecida: {cat}"}, 400)
+
+                novo = db.inserir_lancamento(con, quando, nome, cat, valor, iof)
+                return self._json({"ok": True, "id": novo, "estado": _estado(con)})
+
+        if u.path == "/api/parcela":
+            with db.sessao() as con:
+                try:
+                    vista = parse_money(dados["valor"]) / 100.0
+                    opcoes = [{
+                        "nome": o.get("nome") or f"opção {i}",
+                        "n_meses": int(o["n"]),
+                        "pmt": parse_money(o["pmt"]) / 100.0,
+                    } for i, o in enumerate(dados["opcoes"], start=1)]
+                except (KeyError, ValueError, TypeError) as e:
+                    return self._json({"ok": False, "erro": f"entrada inválida: {e}"}, 400)
+
+                cdi = (float(str(dados["cdi"]).replace(",", ".")) / 100.0
+                       if dados.get("cdi") else indicadores.cdi_anual(con))
+                if not cdi:
+                    return self._json({"ok": False, "erro": "CDI indisponível"}, 400)
+
+                res, melhor = juros.comparar(vista, opcoes, cdi, DIA_FECHAMENTO, DIA_VENCIMENTO)
+                return self._json({
+                    "ok": True, "cdi": cdi,
+                    "cenarios": [vars(r) for r in res], "melhor": vars(melhor),
+                })
+
+        self.send_error(404)
+
+    # ----------------------------------------------------------- DELETE
+    def do_DELETE(self) -> None:
+        u = urlparse(self.path)
+        if u.path.startswith("/api/lancamento/"):
+            try:
+                lid = int(u.path.rsplit("/", 1)[1])
+            except ValueError:
+                return self._json({"ok": False, "erro": "id inválido"}, 400)
+            with db.sessao() as con:
+                if not db.remover_lancamento(con, lid):
+                    return self._json({"ok": False, "erro": "não encontrado"}, 404)
+                return self._json({"ok": True, "estado": _estado(con)})
+        self.send_error(404)
+
+
+def servir(porta: int = PORTA_PAINEL, host: str = "127.0.0.1", abrir: bool = True) -> None:
+    httpd = ThreadingHTTPServer((host, porta), Handler)
+    url = f"http://{host}:{porta}"
+    print(f"painel em {url}  (ctrl-c para parar)")
+    if abrir:
+        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nencerrado")
+    finally:
+        httpd.server_close()

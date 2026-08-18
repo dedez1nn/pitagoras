@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Wrapper do comando `gastos`, apontando para o repositório.
+# O pacote não tem dependências, então roda com o Python do sistema — sem
+# venv para ativar, o que importa porque a waybar chama isso a cada ciclo.
+GASTOS_RAIZ="${GASTOS_RAIZ:-/caminho/para/o/repositorio}"
+exec python3 -c "import sys; sys.path.insert(0, '$GASTOS_RAIZ'); from gastos.cli import main; sys.exit(main())" "$@"
