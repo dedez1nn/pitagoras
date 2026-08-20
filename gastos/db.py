@@ -1,6 +1,6 @@
 """Banco SQLite: schema, conexão e consultas.
 
-Sem ORM de propósito. As consultas aqui são agregações por ciclo e categoria —
+Sem ORM de propósito. As consultas aqui são agregações por mês e categoria —
 exatamente o que SQL faz bem, e o que os SUMIF encadeados da planilha faziam
 mal. O arquivo do banco é um só, então backup é copiar um arquivo.
 """
@@ -16,7 +16,7 @@ from typing import Iterator
 from . import ciclo as ciclo_mod
 from .config import DB_PATH, DIA_FECHAMENTO, garantir_dirs
 
-SCHEMA_VERSAO = 2
+SCHEMA_VERSAO = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS categoria (
@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS parcelamento (
     n_parcelas        INTEGER NOT NULL,
     ciclo_inicial_id  INTEGER NOT NULL REFERENCES ciclo(id),
     ativo             INTEGER NOT NULL DEFAULT 1,
+    investida         INTEGER NOT NULL DEFAULT 0,
     criado_em         TEXT NOT NULL
 );
 
@@ -93,6 +94,15 @@ CREATE TABLE IF NOT EXISTS indicador (
 CREATE TABLE IF NOT EXISTS config (
     chave TEXT PRIMARY KEY,
     valor TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS resgate (
+    id            INTEGER PRIMARY KEY,
+    data          TEXT NOT NULL,
+    valor_cents   INTEGER NOT NULL,
+    nome          TEXT,
+    lancamento_id INTEGER REFERENCES lancamento(id) ON DELETE SET NULL,
+    criado_em     TEXT NOT NULL
 );
 """
 
@@ -139,6 +149,13 @@ def migrar(con: sqlite3.Connection) -> None:
             con.execute("ALTER TABLE lancamento ADD COLUMN parcela_num INTEGER")
         versao = 2
 
+    if versao < 3:
+        # investida não existia antes da v3, mesmo motivo do bloco acima.
+        colunas = {r["name"] for r in con.execute("PRAGMA table_info(parcelamento)")}
+        if "investida" not in colunas:
+            con.execute("ALTER TABLE parcelamento ADD COLUMN investida INTEGER NOT NULL DEFAULT 0")
+        versao = 3
+
     con.execute(
         """INSERT INTO config (chave, valor) VALUES ('schema_versao', ?)
            ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor""",
@@ -158,21 +175,21 @@ def sessao(caminho: Path | None = None) -> Iterator[sqlite3.Connection]:
         con.close()
 
 
-# ---------------------------------------------------------------- ciclos
+# ---------------------------------------------------------------- meses
 
-def obter_ciclo(con: sqlite3.Connection, rotulo: str) -> sqlite3.Row | None:
+def obter_mes(con: sqlite3.Connection, rotulo: str) -> sqlite3.Row | None:
     return con.execute("SELECT * FROM ciclo WHERE rotulo = ?", (rotulo,)).fetchone()
 
 
-def ciclo_para_data(con: sqlite3.Connection, d: date) -> sqlite3.Row | None:
-    """Acha o ciclo cujo intervalo contém a data — respeita intervalos custom."""
+def mes_para_data(con: sqlite3.Connection, d: date) -> sqlite3.Row | None:
+    """Acha o mês cujo intervalo contém a data — respeita intervalos custom."""
     return con.execute(
         "SELECT * FROM ciclo WHERE ? BETWEEN inicio AND fim ORDER BY fim LIMIT 1",
         (d.isoformat(),),
     ).fetchone()
 
 
-def criar_ciclo(
+def criar_mes(
     con: sqlite3.Connection,
     rotulo: str,
     recebimento_cents: int,
@@ -186,11 +203,11 @@ def criar_ciclo(
         "INSERT INTO ciclo (rotulo, inicio, fim, recebimento_cents) VALUES (?,?,?,?)",
         (rotulo, inicio.isoformat(), fim.isoformat(), recebimento_cents),
     )
-    ciclo_id = int(cur.lastrowid)
+    mes_id = int(cur.lastrowid)
 
     if orcamentos is None:
         anterior = con.execute(
-            "SELECT id FROM ciclo WHERE id != ? ORDER BY fim DESC LIMIT 1", (ciclo_id,)
+            "SELECT id FROM ciclo WHERE id != ? ORDER BY fim DESC LIMIT 1", (mes_id,)
         ).fetchone()
         if anterior:
             orcamentos = {
@@ -205,36 +222,57 @@ def criar_ciclo(
 
     con.executemany(
         "INSERT INTO orcamento (ciclo_id, categoria_id, pct) VALUES (?,?,?)",
-        [(ciclo_id, cat, pct) for cat, pct in orcamentos.items()],
+        [(mes_id, cat, pct) for cat, pct in orcamentos.items()],
     )
-    return ciclo_id
+    return mes_id
 
 
-def garantir_ciclo_para_data(con: sqlite3.Connection, d: date) -> sqlite3.Row:
-    """Devolve o ciclo da data, criando-o (herdando o orçamento anterior) se preciso."""
-    achado = ciclo_para_data(con, d)
+def garantir_mes_para_data(con: sqlite3.Connection, d: date) -> sqlite3.Row:
+    """Devolve o mês da data, criando-o se preciso — herdando o orçamento
+    anterior e lançando assinaturas/parcelamentos, exatamente como
+    `gastos mes novo`. Sem isso, um `gastos add` batendo num mês inédito
+    criava o mês "pelado", sem as recorrentes."""
+    achado = mes_para_data(con, d)
     if achado:
         return achado
 
     rotulo = ciclo_mod.rotulo_para_data(d, DIA_FECHAMENTO)
-    existente = obter_ciclo(con, rotulo)
+    existente = obter_mes(con, rotulo)
     if existente:
         return existente
 
     ultimo = con.execute(
         "SELECT recebimento_cents FROM ciclo ORDER BY fim DESC LIMIT 1"
     ).fetchone()
-    criar_ciclo(con, rotulo, ultimo["recebimento_cents"] if ultimo else 0)
-    return obter_ciclo(con, rotulo)  # type: ignore[return-value]
+    mes_id = criar_mes(con, rotulo, ultimo["recebimento_cents"] if ultimo else 0)
+    novo = obter_mes(con, rotulo)
+    inicio = date.fromisoformat(novo["inicio"])
+    lancar_assinaturas(con, mes_id, inicio)
+    lancar_parcelamentos(con, mes_id, inicio)
+    return novo  # type: ignore[return-value]
 
 
-def listar_ciclos(con: sqlite3.Connection) -> list[sqlite3.Row]:
+def listar_meses(con: sqlite3.Connection) -> list[sqlite3.Row]:
     return con.execute("SELECT * FROM ciclo ORDER BY fim DESC").fetchall()
 
 
-def ciclo_atual(con: sqlite3.Connection, hoje: date | None = None) -> sqlite3.Row | None:
+def remover_mes(con: sqlite3.Connection, mes_id: int) -> bool:
+    """Apaga um mês inteiro. Lançamentos e orçamento somem junto — são
+    ON DELETE CASCADE em cima de ciclo_id. Assinaturas são cadastro à parte e
+    não são afetadas; um parcelamento que começou neste mês trava a exclusão
+    (ciclo_inicial_id não é CASCADE, de propósito, para não sumir a origem de
+    um parcelamento ainda ativo)."""
+    try:
+        return con.execute("DELETE FROM ciclo WHERE id = ?", (mes_id,)).rowcount > 0
+    except sqlite3.IntegrityError as exc:
+        raise ValueError(
+            "não dá para apagar: há um parcelamento registrado neste mês"
+        ) from exc
+
+
+def mes_atual(con: sqlite3.Connection, hoje: date | None = None) -> sqlite3.Row | None:
     hoje = hoje or date.today()
-    return ciclo_para_data(con, hoje) or con.execute(
+    return mes_para_data(con, hoje) or con.execute(
         "SELECT * FROM ciclo ORDER BY fim DESC LIMIT 1"
     ).fetchone()
 
@@ -251,25 +289,25 @@ def inserir_lancamento(
     origem: str = "manual",
     assinatura_id: int | None = None,
 ) -> int:
-    c = garantir_ciclo_para_data(con, d)
+    m = garantir_mes_para_data(con, d)
     cur = con.execute(
         """INSERT INTO lancamento
            (ciclo_id, data, nome, categoria_id, valor_cents, iof_cents,
             origem, assinatura_id, criado_em)
            VALUES (?,?,?,?,?,?,?,?,?)""",
-        (c["id"], d.isoformat(), nome, categoria_id, valor_cents, iof_cents,
+        (m["id"], d.isoformat(), nome, categoria_id, valor_cents, iof_cents,
          origem, assinatura_id, datetime.now().isoformat(timespec="seconds")),
     )
     return int(cur.lastrowid)
 
 
 def listar_lancamentos(
-    con: sqlite3.Connection, ciclo_id: int, categoria_id: str | None = None
+    con: sqlite3.Connection, mes_id: int, categoria_id: str | None = None
 ) -> list[sqlite3.Row]:
     sql = """SELECT l.*, c.nome AS categoria_nome
              FROM lancamento l JOIN categoria c ON c.id = l.categoria_id
              WHERE l.ciclo_id = ?"""
-    args: list = [ciclo_id]
+    args: list = [mes_id]
     if categoria_id:
         sql += " AND l.categoria_id = ?"
         args.append(categoria_id)
@@ -282,15 +320,15 @@ def remover_lancamento(con: sqlite3.Connection, lanc_id: int) -> bool:
 
 # ------------------------------------------------------------ agregações
 
-def resumo_categorias(con: sqlite3.Connection, ciclo_id: int) -> list[dict]:
+def resumo_categorias(con: sqlite3.Connection, mes_id: int) -> list[dict]:
     """Gasto por categoria contra o orçamento — o SUMIF da planilha, em SQL.
 
     LEFT JOIN a partir de categoria para que uma categoria sem nenhum
-    lançamento (investimento, no ciclo importado) apareça zerada em vez de
+    lançamento (investimento, no mês importado) apareça zerada em vez de
     sumir do relatório.
     """
     rec = con.execute(
-        "SELECT recebimento_cents FROM ciclo WHERE id = ?", (ciclo_id,)
+        "SELECT recebimento_cents FROM ciclo WHERE id = ?", (mes_id,)
     ).fetchone()["recebimento_cents"]
 
     linhas = con.execute(
@@ -304,7 +342,7 @@ def resumo_categorias(con: sqlite3.Connection, ciclo_id: int) -> list[dict]:
            WHERE c.ativa = 1
            GROUP BY c.id, c.nome, c.ordem, o.pct
            ORDER BY c.ordem""",
-        (ciclo_id, ciclo_id),
+        (mes_id, mes_id),
     ).fetchall()
 
     out = []
@@ -333,17 +371,17 @@ def _estado(gasto: int, orcado: int) -> str:
     return "crit" if p > 100 else "warn" if p >= 85 else "good"
 
 
-def totais_ciclo(con: sqlite3.Connection, ciclo_id: int) -> dict:
+def totais_mes(con: sqlite3.Connection, mes_id: int) -> dict:
     r = con.execute(
         """SELECT COALESCE(SUM(valor_cents),0) AS valor,
                   COALESCE(SUM(iof_cents),0)   AS iof,
                   COUNT(*)                     AS n
            FROM lancamento WHERE ciclo_id = ?""",
-        (ciclo_id,),
+        (mes_id,),
     ).fetchone()
-    c = con.execute("SELECT * FROM ciclo WHERE id = ?", (ciclo_id,)).fetchone()
+    m = con.execute("SELECT * FROM ciclo WHERE id = ?", (mes_id,)).fetchone()
     total = r["valor"] + r["iof"]
-    rec = c["recebimento_cents"]
+    rec = m["recebimento_cents"]
     return {
         "total_cents": total,
         "iof_cents": r["iof"],
@@ -355,18 +393,18 @@ def totais_ciclo(con: sqlite3.Connection, ciclo_id: int) -> dict:
     }
 
 
-def serie_diaria(con: sqlite3.Connection, ciclo_id: int) -> list[dict]:
-    """Acumulado dia a dia dentro do ciclo, para o gráfico de queima."""
-    c = con.execute("SELECT * FROM ciclo WHERE id = ?", (ciclo_id,)).fetchone()
-    inicio = date.fromisoformat(c["inicio"])
-    fim = date.fromisoformat(c["fim"])
+def serie_diaria(con: sqlite3.Connection, mes_id: int) -> list[dict]:
+    """Acumulado dia a dia dentro do mês, para o gráfico de queima."""
+    m = con.execute("SELECT * FROM ciclo WHERE id = ?", (mes_id,)).fetchone()
+    inicio = date.fromisoformat(m["inicio"])
+    fim = date.fromisoformat(m["fim"])
 
     por_dia = {
         r["data"]: r["t"]
         for r in con.execute(
             """SELECT data, SUM(valor_cents + iof_cents) AS t
                FROM lancamento WHERE ciclo_id = ? GROUP BY data""",
-            (ciclo_id,),
+            (mes_id,),
         )
     }
 
@@ -381,22 +419,22 @@ def serie_diaria(con: sqlite3.Connection, ciclo_id: int) -> list[dict]:
 
 
 def historico_mensal(con: sqlite3.Connection) -> list[dict]:
-    """A aba Resumo da planilha: uma linha por ciclo, uma coluna por categoria."""
+    """A aba Resumo da planilha: uma linha por mês, uma coluna por categoria."""
     out = []
-    for c in con.execute("SELECT * FROM ciclo ORDER BY fim").fetchall():
+    for m in con.execute("SELECT * FROM ciclo ORDER BY fim").fetchall():
         cats = {
             r["categoria_id"]: r["t"]
             for r in con.execute(
                 """SELECT categoria_id, SUM(valor_cents + iof_cents) AS t
                    FROM lancamento WHERE ciclo_id = ? GROUP BY categoria_id""",
-                (c["id"],),
+                (m["id"],),
             )
         }
         out.append({
-            "rotulo": c["rotulo"],
-            "inicio": c["inicio"],
-            "fim": c["fim"],
-            "recebimento_cents": c["recebimento_cents"],
+            "rotulo": m["rotulo"],
+            "inicio": m["inicio"],
+            "fim": m["fim"],
+            "recebimento_cents": m["recebimento_cents"],
             "categorias": cats,
             "total_cents": sum(cats.values()),
         })
@@ -466,17 +504,17 @@ def upsert_assinatura(
     return int(con.execute("SELECT id FROM assinatura WHERE nome=?", (nome,)).fetchone()["id"])
 
 
-def lancar_assinaturas(con: sqlite3.Connection, ciclo_id: int, quando: date) -> list[int]:
-    """Materializa as assinaturas ativas como lançamentos do ciclo.
+def lancar_assinaturas(con: sqlite3.Connection, mes_id: int, quando: date) -> list[int]:
+    """Materializa as assinaturas ativas como lançamentos do mês.
 
-    Idempotente: se uma assinatura já foi lançada neste ciclo, é pulada — dá
+    Idempotente: se uma assinatura já foi lançada neste mês, é pulada — dá
     para rodar de novo depois de cadastrar um serviço novo sem duplicar nada.
     """
     ja = {
         r["assinatura_id"]
         for r in con.execute(
             "SELECT DISTINCT assinatura_id FROM lancamento WHERE ciclo_id=? AND assinatura_id IS NOT NULL",
-            (ciclo_id,),
+            (mes_id,),
         )
     }
     criados = []
@@ -488,7 +526,7 @@ def lancar_assinaturas(con: sqlite3.Connection, ciclo_id: int, quando: date) -> 
                (ciclo_id, data, nome, categoria_id, valor_cents, iof_cents,
                 origem, assinatura_id, criado_em)
                VALUES (?,?,?,?,?,?,'assinatura',?,?)""",
-            (ciclo_id, quando.isoformat(), a["nome"], a["categoria_id"],
+            (mes_id, quando.isoformat(), a["nome"], a["categoria_id"],
              a["valor_cents"], a["iof_cents"], a["id"],
              datetime.now().isoformat(timespec="seconds")),
         )
@@ -506,58 +544,74 @@ def registrar_parcelamento(
     categoria_id: str,
     iof_cents: int = 0,
     data_compra: date | None = None,
+    investida: bool = False,
 ) -> dict:
-    """Cadastra uma compra parcelada e lança as parcelas até o ciclo atual.
+    """Cadastra uma compra parcelada e lança as parcelas até o mês atual.
 
-    A primeira parcela cai no ciclo da data de compra, pela mesma regra de
+    A primeira parcela cai no mês da data de compra, pela mesma regra de
     qualquer lançamento (rotulo_para_data). Se a compra é retroativa — a data
-    caiu num ciclo que já existe e já não é o mais recente —, as parcelas que
-    já teriam saído são lançadas de uma vez nos ciclos correspondentes
-    (mesmo fechados), para o total desses ciclos bater com a fatura de
+    caiu num mês que já existe e já não é o mais recente —, as parcelas que
+    já teriam saído são lançadas de uma vez nos meses correspondentes
+    (mesmo fechados), para o total desses meses bater com a fatura de
     verdade em vez de ficar sub-registrado. Dali em diante — e para uma
     compra não retroativa, desde a segunda parcela — quem materializa é
-    lancar_parcelamentos(), chamada por `gastos ciclo novo` a cada ciclo
+    lancar_parcelamentos(), chamada por `gastos mes novo` a cada mês
     novo, do mesmo jeito que lancar_assinaturas().
 
-    Devolve {'id', 'parcelas_lancadas', 'ciclos'} — quantas parcelas saíram
-    agora e em quais ciclos, para quem chamou poder avisar o usuário.
+    Com investida=True, o valor cheio da compra (todas as parcelas) vai de
+    uma vez para o investimento na data da compra — o dinheiro "cai no
+    porquinho" — e cada parcela lançada sai de lá: um resgate do mesmo valor
+    fica associado a ela, aqui e nas parcelas futuras que lancar_parcelamentos
+    for materializando. A parcela continua contando no orçamento da categoria
+    dela normalmente; o resgate só documenta de onde saiu o dinheiro.
+
+    Devolve {'id', 'parcelas_lancadas', 'meses'} — quantas parcelas saíram
+    agora e em quais meses, para quem chamou poder avisar o usuário.
     """
     data_compra = data_compra or date.today()
-    ciclo_inicial = garantir_ciclo_para_data(con, data_compra)
+    mes_inicial = garantir_mes_para_data(con, data_compra)
 
     cur = con.execute(
         """INSERT INTO parcelamento
-           (nome, valor_cents, iof_cents, categoria_id, n_parcelas, ciclo_inicial_id, criado_em)
-           VALUES (?,?,?,?,?,?,?)""",
-        (nome, valor_cents, iof_cents, categoria_id, n_parcelas, ciclo_inicial["id"],
-         datetime.now().isoformat(timespec="seconds")),
+           (nome, valor_cents, iof_cents, categoria_id, n_parcelas, ciclo_inicial_id, investida, criado_em)
+           VALUES (?,?,?,?,?,?,?,?)""",
+        (nome, valor_cents, iof_cents, categoria_id, n_parcelas, mes_inicial["id"],
+         int(investida), datetime.now().isoformat(timespec="seconds")),
     )
     parc_id = int(cur.lastrowid)
 
-    # Todo ciclo que já existe do inicial em diante — inclusive fechados —
+    # Todo mês que já existe do inicial em diante — inclusive fechados —
     # até o mais recente cadastrado. O que passar disso (parcelas ainda sem
-    # ciclo) fica para lancar_parcelamentos() materializar quando o ciclo for
+    # mês) fica para lancar_parcelamentos() materializar quando o mês for
     # criado.
     alvo = con.execute(
         "SELECT * FROM ciclo WHERE fim >= ? ORDER BY fim LIMIT ?",
-        (ciclo_inicial["fim"], n_parcelas),
+        (mes_inicial["fim"], n_parcelas),
     ).fetchall()
 
-    for i, c in enumerate(alvo, start=1):
-        quando = data_compra if i == 1 else date.fromisoformat(c["inicio"])
-        con.execute(
+    lancadas: list[tuple[int, date]] = []
+    for i, m in enumerate(alvo, start=1):
+        quando = data_compra if i == 1 else date.fromisoformat(m["inicio"])
+        cur = con.execute(
             """INSERT INTO lancamento
                (ciclo_id, data, nome, categoria_id, valor_cents, iof_cents,
                 origem, parcelamento_id, parcela_num, criado_em)
                VALUES (?,?,?,?,?,?,'parcelamento',?,?,?)""",
-            (c["id"], quando.isoformat(), nome, categoria_id, valor_cents, iof_cents,
+            (m["id"], quando.isoformat(), nome, categoria_id, valor_cents, iof_cents,
              parc_id, i, datetime.now().isoformat(timespec="seconds")),
         )
+        lancadas.append((int(cur.lastrowid), quando))
 
     if len(alvo) >= n_parcelas:
         con.execute("UPDATE parcelamento SET ativo=0 WHERE id=?", (parc_id,))
 
-    return {"id": parc_id, "parcelas_lancadas": len(alvo), "ciclos": [c["rotulo"] for c in alvo]}
+    if investida:
+        total_cents = (valor_cents + iof_cents) * n_parcelas
+        inserir_lancamento(con, data_compra, nome, "investimento", total_cents, origem="parcelamento")
+        for lanc_id, quando in lancadas:
+            registrar_resgate(con, valor_cents + iof_cents, nome, lanc_id, quando)
+
+    return {"id": parc_id, "parcelas_lancadas": len(alvo), "meses": [m["rotulo"] for m in alvo]}
 
 
 def listar_parcelamentos(con: sqlite3.Connection, so_ativos: bool = True) -> list[dict]:
@@ -570,18 +624,20 @@ def listar_parcelamentos(con: sqlite3.Connection, so_ativos: bool = True) -> lis
     return [dict(r) for r in con.execute(sql)]
 
 
-def lancar_parcelamentos(con: sqlite3.Connection, ciclo_id: int, quando: date) -> list[int]:
-    """Materializa a próxima parcela de cada parcelamento ativo neste ciclo.
+def lancar_parcelamentos(con: sqlite3.Connection, mes_id: int, quando: date) -> list[int]:
+    """Materializa a próxima parcela de cada parcelamento ativo neste mês.
 
-    Idempotente como lancar_assinaturas: se este ciclo já tem a parcela do
+    Idempotente como lancar_assinaturas: se este mês já tem a parcela do
     parcelamento, pula. Desativa sozinho quando a última parcela sai — depois
-    disso o parcelamento para de aparecer em ciclos novos.
+    disso o parcelamento para de aparecer em meses novos. Se o parcelamento
+    é investida, cada parcela nova sai automaticamente do porquinho — mesmo
+    resgate associado que registrar_parcelamento() faz na hora da compra.
     """
     ja = {
         r["parcelamento_id"]
         for r in con.execute(
             "SELECT DISTINCT parcelamento_id FROM lancamento WHERE ciclo_id=? AND parcelamento_id IS NOT NULL",
-            (ciclo_id,),
+            (mes_id,),
         )
     }
     criados = []
@@ -601,11 +657,55 @@ def lancar_parcelamentos(con: sqlite3.Connection, ciclo_id: int, quando: date) -
                (ciclo_id, data, nome, categoria_id, valor_cents, iof_cents,
                 origem, parcelamento_id, parcela_num, criado_em)
                VALUES (?,?,?,?,?,?,'parcelamento',?,?,?)""",
-            (ciclo_id, quando.isoformat(), p["nome"], p["categoria_id"],
+            (mes_id, quando.isoformat(), p["nome"], p["categoria_id"],
              p["valor_cents"], p["iof_cents"], p["id"], num,
              datetime.now().isoformat(timespec="seconds")),
         )
-        criados.append(int(cur.lastrowid))
+        novo_id = int(cur.lastrowid)
+        criados.append(novo_id)
+        if p["investida"]:
+            registrar_resgate(con, p["valor_cents"] + p["iof_cents"], p["nome"], novo_id, quando)
         if num >= p["n_parcelas"]:
             con.execute("UPDATE parcelamento SET ativo=0 WHERE id=?", (p["id"],))
     return criados
+
+
+# --------------------------------------------------------- investimento
+
+def saldo_investido(con: sqlite3.Connection) -> int:
+    """Quanto está de fato investido: soma de todo aporte (lançamento na
+    categoria investimento, em qualquer mês) menos os resgates já feitos."""
+    aportado = con.execute(
+        "SELECT COALESCE(SUM(valor_cents + iof_cents), 0) v FROM lancamento WHERE categoria_id = 'investimento'"
+    ).fetchone()["v"]
+    resgatado = con.execute("SELECT COALESCE(SUM(valor_cents), 0) v FROM resgate").fetchone()["v"]
+    return aportado - resgatado
+
+
+def registrar_resgate(
+    con: sqlite3.Connection,
+    valor_cents: int,
+    nome: str | None = None,
+    lancamento_id: int | None = None,
+    quando: date | None = None,
+) -> int:
+    """Tira dinheiro do investimento. Se `lancamento_id` for informado, o
+    resgate fica associado a um gasto já lançado (ex: o jogo pago com o
+    dinheiro do porquinho) — o gasto continua contando no orçamento do mês
+    normalmente, o resgate só documenta de onde o dinheiro saiu."""
+    quando = quando or date.today()
+    cur = con.execute(
+        """INSERT INTO resgate (data, valor_cents, nome, lancamento_id, criado_em)
+           VALUES (?,?,?,?,?)""",
+        (quando.isoformat(), valor_cents, nome, lancamento_id,
+         datetime.now().isoformat(timespec="seconds")),
+    )
+    return int(cur.lastrowid)
+
+
+def listar_resgates(con: sqlite3.Connection) -> list[dict]:
+    return [dict(r) for r in con.execute(
+        """SELECT r.*, l.nome AS lancamento_nome
+           FROM resgate r LEFT JOIN lancamento l ON l.id = r.lancamento_id
+           ORDER BY r.data DESC, r.id DESC"""
+    )]

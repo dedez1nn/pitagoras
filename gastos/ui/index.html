@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ciclo</title>
+<title>Mês</title>
 <style>
 /* ==========================================================
    Painel de gastos — linguagem visual herdada de
@@ -273,8 +273,9 @@ input[type=text]:focus{outline:none;border-color:var(--brd-strong);background-co
 <body>
 <main class="shell">
   <div class="titlebar">
-    <span class="title">CICLO</span>
-    <select id="sel-ciclo" aria-label="Escolher ciclo"></select>
+    <span class="title">MÊS</span>
+    <select id="sel-mes" aria-label="Escolher mês"></select>
+    <button class="btn" id="b-novo-mes" title="Novo mês" aria-label="Criar novo mês">+ mês</button>
     <span id="periodo" style="font-size:var(--fs-sm);color:var(--ink-3)"></span>
     <span class="spacer"></span>
     <button class="btn primario" id="b-add">+ lançar <span class="kbd">a</span></button>
@@ -302,17 +303,17 @@ input[type=text]:focus{outline:none;border-color:var(--brd-strong);background-co
     </div>
   </div>
 </div>
-<div class="scrim" id="scrim-ciclo">
-  <div class="rofi" role="dialog" aria-modal="true" aria-label="Novo ciclo">
+<div class="scrim" id="scrim-mes">
+  <div class="rofi" role="dialog" aria-modal="true" aria-label="Novo mês">
     <div class="parc-grid">
       <input type="text" id="nc-rotulo" autocomplete="off" spellcheck="false"
-             placeholder="Set-26" aria-label="Rótulo do ciclo">
+             placeholder="Set-26" aria-label="Rótulo do mês">
       <input type="text" id="nc-recebimento" autocomplete="off" spellcheck="false"
-             placeholder="recebimento (opcional)" aria-label="Recebimento do ciclo">
+             placeholder="recebimento (opcional)" aria-label="Recebimento do mês">
     </div>
     <div class="rofi-erro" id="nc-erro"></div>
     <div class="rofi-foot">
-      <span>Herda o orçamento do ciclo anterior.</span>
+      <span>Herda o orçamento do mês anterior.</span>
       <span><span class="kbd">Enter</span> cria · <span class="kbd">Esc</span> fecha</span>
     </div>
   </div>
@@ -332,13 +333,13 @@ const PCT = (n,d=1) => n.toFixed(d).replace('.',',') + '%';
 const NUM = (n,d=2) => n.toFixed(d).replace('.',',');
 
 const ABAS = [
-  {id:'ciclo',       rotulo:'Ciclo'},
+  {id:'mes',         rotulo:'Mês'},
   {id:'lancamentos', rotulo:'Lançamentos'},
   {id:'assinaturas', rotulo:'Assinaturas'},
   {id:'investir',    rotulo:'Investir'},
 ];
 
-let ESTADO = null, FILTRO = null, CICLO = null, ABA = null;
+let ESTADO = null, FILTRO = null, MES = null, ABA = null;
 
 function toast(msg, erro){
   const t = $('#toast');
@@ -350,10 +351,10 @@ function toast(msg, erro){
 }
 
 async function carregar(rotulo){
-  const url = '/api/estado' + (rotulo ? '?ciclo='+encodeURIComponent(rotulo) : '');
+  const url = '/api/estado' + (rotulo ? '?mes='+encodeURIComponent(rotulo) : '');
   const r = await fetch(url);
   ESTADO = await r.json();
-  CICLO = ESTADO.vazio ? null : ESTADO.ciclo.rotulo;
+  MES = ESTADO.vazio ? null : ESTADO.mes.rotulo;
   document.body.classList.toggle('sem-wallpaper', !ESTADO.wallpaper);
   render();
 }
@@ -365,7 +366,7 @@ function renderNav(){
 
   const estouradas = ESTADO.categorias.filter(c=>c.estado==='crit'&&c.orcado_cents>0).length;
   const contagem = {
-    ciclo:       estouradas ? {txt:String(estouradas), alerta:true} : null,
+    mes:         estouradas ? {txt:String(estouradas), alerta:true} : null,
     lancamentos: {txt:String(ESTADO.totais.n)},
     assinaturas: {txt:String(ESTADO.assinaturas.length)},
     investir:    null,
@@ -418,27 +419,29 @@ window.addEventListener('hashchange', ()=>irPara(abaDaURL(), false));
 
 /* ------------------------------------------------------------- render */
 function render(){
-  const sel = $('#sel-ciclo');
-  sel.innerHTML = (ESTADO.ciclos||[]).map(c =>
-    `<option value="${esc(c)}"${c===CICLO?' selected':''}>${esc(c)}</option>`).join('')
-    + '<option value="__novo__">+ novo ciclo…</option>';
+  const sel = $('#sel-mes');
+  sel.innerHTML = (ESTADO.meses||[]).map(c =>
+    `<option value="${esc(c)}"${c===MES?' selected':''}>${esc(c)}</option>`).join('')
+    + '<option value="__novo__">+ novo mês…</option>';
 
   if (ESTADO.vazio){
     $('#periodo').textContent = '';
     $('#nav').innerHTML = '';
     $('#app').innerHTML = `<div class="vazio">
-      Nenhum ciclo cadastrado ainda.<br>
+      Nenhum mês cadastrado ainda.<br>
       Importe a planilha com <code>gastos importar planilha.ods</code><br>
-      ou crie um ciclo com <code>gastos ciclo novo Set-26</code>.</div>`;
+      ou crie um mês com <code>gastos mes novo Set-26</code>.</div>`;
     return;
   }
 
-  const {ciclo:c, totais:t, categorias, lancamentos, serie, assinaturas, indicadores:ind} = ESTADO;
+  const {mes:c, totais:t, categorias, lancamentos, serie, assinaturas, indicadores:ind, investimento:inv} = ESTADO;
+  const resgatePorLancamento = new Map(
+    inv.resgates.filter(r=>r.lancamento_id).map(r=>[r.lancamento_id, r]));
   $('#periodo').textContent = `${dbr(c.inicio)} → ${dbr(c.fim)}`;
 
   const restam = c.restam;
   const prazo = restam > 0 ? `fecha em ${restam} dia${restam>1?'s':''}`
-              : restam === 0 ? 'fecha hoje' : 'ciclo encerrado';
+              : restam === 0 ? 'fecha hoje' : 'mês encerrado';
   const mediaDia = c.dia_corrido ? Math.round(t.total_cents / c.dia_corrido) : 0;
   const tetoDia  = c.dias ? Math.round(t.recebimento_cents / c.dias) : 0;
 
@@ -454,11 +457,11 @@ function render(){
   const totalSubs = assinaturas.reduce((s,a)=>s+a.valor_cents+a.iof_cents,0);
 
   $('#app').innerHTML = `
-  <section class="painel" id="painel-ciclo" role="tabpanel" aria-labelledby="tab-ciclo">
+  <section class="painel" id="painel-mes" role="tabpanel" aria-labelledby="tab-mes">
     <div class="bloco">
       <div class="hero">
         <div>
-          <div class="eyebrow">Gasto no ciclo</div>
+          <div class="eyebrow">Gasto no mês</div>
           <div class="hero-money">
             <span class="big num">${RS(t.total_cents)}</span>
             <span class="of num">de ${RS(t.recebimento_cents)}</span>
@@ -503,18 +506,26 @@ function render(){
 
     <div class="bloco">
       <div class="sec-head">
-        <div class="eyebrow">Queima do ciclo</div>
+        <div class="eyebrow">Queima do mês</div>
         <div class="eyebrow" style="color:var(--ink-4)">ritmo ideal ${RS(tetoDia)}/dia</div>
       </div>
       <div class="chart-wrap">
-        <svg class="burn" id="burn" role="img" aria-label="Gasto acumulado do ciclo"></svg>
+        <svg class="burn" id="burn" role="img" aria-label="Gasto acumulado do mês"></svg>
         <div class="tip" id="tip"></div>
       </div>
+    </div>
+
+    <div class="bloco">
+      <div class="eyebrow">Zona de risco</div>
+      <p class="note">Apagar remove <b>${esc(c.rotulo)}</b> inteiro — os ${t.n} lançamentos
+        e o orçamento dele — sem volta.</p>
+      <button class="btn" id="b-apagar-mes" type="button"
+        style="margin-top:6px;color:var(--crit);border-color:rgba(255,100,100,0.30)">apagar ${esc(c.rotulo)}</button>
     </div>
   </section>
 
   <section class="painel" id="painel-lancamentos" role="tabpanel" aria-labelledby="tab-lancamentos" hidden>
-    <div class="sec-head"><div class="eyebrow">Lançamentos do ciclo</div>
+    <div class="sec-head"><div class="eyebrow">Lançamentos do mês</div>
       <button class="filter-chip${FILTRO?' show':''}" id="clearf">✕ ${
         FILTRO ? esc((categorias.find(x=>x.id===FILTRO)||{}).nome||'') : ''}</button></div>
     <div class="tbl-scroll"><table>
@@ -522,7 +533,8 @@ function render(){
         <th class="r">IOF</th><th class="r">Valor</th><th></th></tr></thead>
       <tbody>${lancamentos.filter(l=>!FILTRO||l.categoria_id===FILTRO).map(l => `
         <tr><td class="dt num">${dbr(l.data)}</td>
-          <td>${esc(l.nome)}</td>
+          <td>${esc(l.nome)}${resgatePorLancamento.has(l.id)?
+            ` <span class="iof" title="Pago com resgate do investimento">↺ resgate</span>`:''}</td>
           <td><span class="tag ${esc(l.categoria_id)}">${esc(l.categoria_nome)}</span></td>
           <td class="r num" style="color:${l.iof_cents?'var(--ink-3)':'var(--ink-4)'}">${
             l.iof_cents?BRL(l.iof_cents):'—'}</td>
@@ -547,9 +559,9 @@ function render(){
       <div class="card">
         <div class="eyebrow">Como funciona</div>
         <p class="note">São lançadas automaticamente a cada
-          <code>gastos ciclo novo</code>, cada uma com seu IOF — na planilha isso
+          <code>gastos mes novo</code>, cada uma com seu IOF — na planilha isso
           era um lançamento agregado digitado à mão.</p>
-        <p class="note">Peso no ciclo: ${PCT(t.recebimento_cents?totalSubs/t.recebimento_cents*100:0)}
+        <p class="note">Peso no mês: ${PCT(t.recebimento_cents?totalSubs/t.recebimento_cents*100:0)}
           do recebimento.</p>
         <p class="note">Para cadastrar outra:<br>
           <code>gastos assinaturas add Nome 19,90 --iof 1,27</code></p>
@@ -580,6 +592,54 @@ function render(){
         </div>
         <button class="btn" id="pc-go" style="margin-top:8px;width:100%">calcular</button>
         <div class="parc-out" id="pc-out"></div>
+      </div>
+    </div>
+
+    <div class="grid2" style="margin-top:14px">
+      <div class="card">
+        <div class="eyebrow">Investir</div>
+        <div style="margin-top:8px"><input type="text" id="inv-valor"
+          placeholder="valor · 150,00" aria-label="Valor a investir"></div>
+        <div style="margin-top:7px"><input type="text" id="inv-nome"
+          placeholder="nome (opcional) · CDB, poupança..." aria-label="Nome do aporte"></div>
+        <button class="btn primario" id="inv-go" style="margin-top:8px;width:100%">aportar</button>
+        <div class="rofi-erro" id="inv-erro"></div>
+        <div class="sub-total" style="margin-top:12px"><span>Total investido</span>
+          <span class="num">${RS(inv.saldo_cents)}</span></div>
+        ${inv.saldo_cents > 0 ? `
+        <table style="width:100%;margin-top:8px;font-size:var(--fs-mini);border-collapse:collapse">
+          <thead><tr><th style="text-align:left;color:var(--ink-4);font-weight:500;padding-bottom:4px">meses</th>
+            <th class="r" style="color:var(--ink-4);font-weight:500;padding-bottom:4px">nominal</th>
+            <th class="r" style="color:var(--ink-4);font-weight:500;padding-bottom:4px">real</th></tr></thead>
+          <tbody>${inv.projecao.map(p=>`
+            <tr><td class="num">${p.meses}</td>
+              <td class="r num">${RS(Math.round(p.nominal*100))}</td>
+              <td class="r num">${'real' in p ? RS(Math.round(p.real*100)) : '—'}</td></tr>`).join('')}
+          </tbody>
+        </table>
+        <p class="note">Real descontada a inflação (IPCA) — é o que o dinheiro compra depois, não só o número.</p>`
+        : `<p class="note">Aportar conta como gasto na categoria Investimento, igual qualquer outro lançamento.</p>`}
+      </div>
+      <div class="card">
+        <div class="eyebrow">Resgatar</div>
+        <p class="note">Tirou dinheiro do investimento pra pagar algo? Associe ao lançamento —
+          ele continua contando no orçamento do mês, só fica marcado de onde saiu o dinheiro.</p>
+        <div style="margin-top:8px"><input type="text" id="res-valor"
+          placeholder="valor · 68,00" aria-label="Valor do resgate"></div>
+        <div style="margin-top:7px"><input type="text" id="res-nome"
+          placeholder="nome (opcional) · jogo" aria-label="Nome do resgate"></div>
+        <select id="res-lanc" style="margin-top:7px;width:100%" aria-label="Associar a um lançamento">
+          <option value="">sem associar a um lançamento</option>
+          ${lancamentos.slice(0, 40).map(l =>
+            `<option value="${l.id}">${dbr(l.data)} · ${esc(l.nome)} · ${BRL(l.valor_cents)}</option>`
+          ).join('')}
+        </select>
+        <button class="btn" id="res-go" style="margin-top:8px;width:100%">resgatar</button>
+        <div class="rofi-erro" id="res-erro"></div>
+        ${inv.resgates.length ? `<div style="margin-top:10px">${inv.resgates.slice(0, 6).map(r => `
+          <div class="sub-row"><span>${esc(r.nome || 'resgate')}${
+            r.lancamento_nome ? ` <span class="iof">→ ${esc(r.lancamento_nome)}</span>` : ''}</span>
+            <span class="num">${RS(r.valor_cents)}</span></div>`).join('')}</div>` : ''}
       </div>
     </div>
   </section>`;
@@ -672,6 +732,8 @@ function ligarEventos(){
   }));
   const cf=$('#clearf'); if(cf) cf.addEventListener('click',()=>{FILTRO=null;render();});
 
+  const bam=$('#b-apagar-mes'); if(bam) bam.addEventListener('click', apagarMes);
+
   document.querySelectorAll('[data-del]').forEach(b=>b.addEventListener('click',async ()=>{
     const r = await fetch('/api/lancamento/'+b.dataset.del,{method:'DELETE'});
     const j = await r.json();
@@ -699,42 +761,83 @@ function ligarEventos(){
         : `<span class="win">vale parcelar</span> — ganho de R$ ${NUM(m.saldo_final)}
            comprando no ${esc(m.timing)}`}</div>`;
   });
+
+  const invGo=$('#inv-go');
+  if(invGo) invGo.addEventListener('click', async ()=>{
+    const valor=$('#inv-valor').value.trim(), nome=$('#inv-nome').value.trim();
+    const erro=$('#inv-erro');
+    erro.textContent='';
+    if(!valor){ erro.textContent='informe o valor'; return; }
+    const r=await fetch('/api/lancamento',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({nome: nome||'Aporte', valor, categoria:'investimento'})});
+    const j=await r.json();
+    if(j.ok){ ESTADO=j.estado; render(); toast('investido'); }
+    else erro.textContent = j.erro || 'não deu para investir';
+  });
+
+  const resGo=$('#res-go');
+  if(resGo) resGo.addEventListener('click', async ()=>{
+    const valor=$('#res-valor').value.trim(), nome=$('#res-nome').value.trim();
+    const lancId=$('#res-lanc').value;
+    const erro=$('#res-erro');
+    erro.textContent='';
+    if(!valor){ erro.textContent='informe o valor'; return; }
+    const r=await fetch('/api/resgate',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({valor, nome, lancamento_id: lancId||null})});
+    const j=await r.json();
+    if(j.ok){ ESTADO=j.estado; render(); toast('resgatado'); }
+    else erro.textContent = j.erro || 'não deu para resgatar';
+  });
 }
 
-$('#sel-ciclo').addEventListener('change', e => {
-  if (e.target.value === '__novo__'){ e.target.value = CICLO || ''; abrirNovoCiclo(); return; }
+$('#sel-mes').addEventListener('change', e => {
+  if (e.target.value === '__novo__'){ e.target.value = MES || ''; abrirNovoMes(); return; }
   carregar(e.target.value);
 });
-$('#b-reload').addEventListener('click', () => carregar(CICLO));
+$('#b-reload').addEventListener('click', () => carregar(MES));
 $('#b-add').addEventListener('click', abrirQA);
+$('#b-novo-mes').addEventListener('click', abrirNovoMes);
 
-/* ----------------------------------------------------------- novo ciclo */
-const scrimCiclo=$('#scrim-ciclo'), ncRotulo=$('#nc-rotulo'), ncReceb=$('#nc-recebimento');
-function abrirNovoCiclo(){
-  scrimCiclo.classList.add('open');
-  ncRotulo.value = (ESTADO && ESTADO.ciclo && ESTADO.ciclo.proximo_rotulo) || '';
+/* ------------------------------------------------------------- novo mês */
+const scrimMes=$('#scrim-mes'), ncRotulo=$('#nc-rotulo'), ncReceb=$('#nc-recebimento');
+function abrirNovoMes(){
+  scrimMes.classList.add('open');
+  ncRotulo.value = (ESTADO && ESTADO.mes && ESTADO.mes.proximo_rotulo) || '';
   ncReceb.value = '';
   $('#nc-erro').textContent = '';
   setTimeout(()=>ncRotulo.focus(),60);
 }
-function fecharNovoCiclo(){ scrimCiclo.classList.remove('open'); ncRotulo.blur(); }
-scrimCiclo.addEventListener('click', e=>{ if(e.target===scrimCiclo) fecharNovoCiclo(); });
-async function criarCiclo(){
+function fecharNovoMes(){ scrimMes.classList.remove('open'); ncRotulo.blur(); }
+scrimMes.addEventListener('click', e=>{ if(e.target===scrimMes) fecharNovoMes(); });
+async function criarMes(){
   const rotulo = ncRotulo.value.trim();
   if (!rotulo){ $('#nc-erro').textContent = 'informe o rótulo, ex: Set-26'; return; }
-  const r = await fetch('/api/ciclo', {method:'POST', headers:{'Content-Type':'application/json'},
+  const r = await fetch('/api/mes', {method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({rotulo, recebimento: ncReceb.value.trim()})});
   const j = await r.json();
   if (j.ok){
-    ESTADO=j.estado; CICLO=ESTADO.ciclo.rotulo; FILTRO=null; render(); fecharNovoCiclo();
-    toast('ciclo ' + rotulo + ' criado');
+    ESTADO=j.estado; MES=ESTADO.mes.rotulo; FILTRO=null; render(); fecharNovoMes();
+    toast('mês ' + rotulo + ' criado');
   } else {
     $('#nc-erro').textContent = j.erro || 'não deu para criar';
   }
 }
 [ncRotulo, ncReceb].forEach(el => el.addEventListener('keydown', e=>{
-  if (e.key==='Enter') criarCiclo();
+  if (e.key==='Enter') criarMes();
 }));
+
+async function apagarMes(){
+  if (!MES) return;
+  if (!confirm(`Apagar ${MES} inteiro? Remove todos os lançamentos e o orçamento dele — não tem como desfazer.`)) return;
+  const r = await fetch('/api/mes/'+encodeURIComponent(MES), {method:'DELETE'});
+  const j = await r.json();
+  if (j.ok){
+    ESTADO=j.estado; MES=ESTADO.vazio?null:ESTADO.mes.rotulo; FILTRO=null; render();
+    toast('mês apagado');
+  } else {
+    toast(j.erro || 'não deu para apagar', true);
+  }
+}
 
 /* ------------------------------------------------- lançamento rápido */
 const scrim=$('#scrim'), qa=$('#qa');
@@ -743,8 +846,8 @@ function abrirQA(){ scrim.classList.add('open'); qa.value=''; $('#qa-erro').text
 function fecharQA(){ scrim.classList.remove('open'); qa.blur(); }
 scrim.addEventListener('click', e=>{ if(e.target===scrim) fecharQA(); });
 document.addEventListener('keydown', e=>{
-  if(e.key==='Escape'){ fecharQA(); fecharNovoCiclo(); }
-  else if(e.key==='a' && !scrim.classList.contains('open') && !scrimCiclo.classList.contains('open')
+  if(e.key==='Escape'){ fecharQA(); fecharNovoMes(); }
+  else if(e.key==='a' && !scrim.classList.contains('open') && !scrimMes.classList.contains('open')
           && !['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName)){
     e.preventDefault(); abrirQA();
   }
@@ -756,7 +859,7 @@ qa.addEventListener('keydown', async e=>{
   const r=await fetch('/api/lancamento',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({linha})});
   const j=await r.json();
-  if(j.ok){ ESTADO=j.estado; CICLO=ESTADO.ciclo.rotulo; FILTRO=null; render(); fecharQA(); toast('lançado'); }
+  if(j.ok){ ESTADO=j.estado; MES=ESTADO.mes.rotulo; FILTRO=null; render(); fecharQA(); toast('lançado'); }
   else $('#qa-erro').textContent = j.erro || 'não deu para lançar';
 });
 

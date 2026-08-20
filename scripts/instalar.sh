@@ -19,9 +19,16 @@ TECLA="${GASTOS_TECLA:-X}"
 JANELA="${GASTOS_JANELA:-tiled}"
 
 info() { printf '  %s\n' "$*"; }
+# Um arquivo pode passar por mais de uma seção nesta instalação (ex.: o
+# style.css ganha o bloco de cores e depois o do botão-olho); backup() só
+# copia na primeira vez, senão a segunda chamada sobrescreveria o backup
+# pristino com um estado já parcialmente editado.
+declare -A JA_BACKUP
 backup() {
     local alvo; alvo="$(readlink -f "$1")"
+    [ -n "${JA_BACKUP[$alvo]:-}" ] && return
     cp -p "$alvo" "$alvo.bak-$CARIMBO"
+    JA_BACKUP[$alvo]=1
     info "backup: $(basename "$alvo").bak-$CARIMBO"
 }
 
@@ -35,22 +42,41 @@ chmod +x "$BIN/gastos"
 info "comando: $BIN/gastos"
 
 # ------------------------------------------------ scripts da waybar
-for s in gastos-waybar.sh gastos-add.sh gastos-painel.sh; do
+for s in gastos-waybar.sh gastos-add.sh gastos-painel.sh gastos-olho.sh; do
     install -m 755 "$RAIZ/scripts/$s" "$WAYBAR/$s"
 done
 info "scripts: $WAYBAR/gastos-*.sh"
 
+install -m 644 "$RAIZ/scripts/gastos-pitagoras.png" "$WAYBAR/gastos-pitagoras.png"
+info "ícone: $WAYBAR/gastos-pitagoras.png"
+
 # --------------------------------------------- módulo em UserModules
-if grep -q '"custom/gastos"' "$WAYBAR/UserModules"; then
-    info "módulo custom/gastos: já presente"
+# custom/gastos-olho era a versão antiga (ícone de olho, módulo custom em
+# JSON); virou image#gastos-olho (ícone do Pitágoras, módulo image em texto
+# puro). O grep abaixo pega tanto quem nunca instalou quanto quem só tem a
+# versão antiga por aí — os dois casos disparam o patch.
+NECESSITA=0
+grep -q '"custom/gastos-olho"' "$WAYBAR/UserModules" && NECESSITA=1
+grep -q '"custom/gastos"' "$WAYBAR/UserModules" || NECESSITA=1
+grep -q '"image#gastos-olho"' "$WAYBAR/UserModules" || NECESSITA=1
+if [ "$NECESSITA" -eq 0 ]; then
+    info "módulos custom/gastos e image#gastos-olho: já presentes"
 else
     backup "$WAYBAR/UserModules"
-    # Entra logo após a primeira chave de abertura do objeto.
     python3 - "$WAYBAR/UserModules" "$SINAL" <<'PY'
-import sys
+import re, sys
 caminho, sinal = sys.argv[1], sys.argv[2]
 texto = open(caminho, encoding="utf-8").read()
-bloco = f'''
+
+# Migração: tira o bloco do botão-olho antigo, se ainda estiver por aí.
+texto = re.sub(r'\n?"custom/gastos-olho":\s*\{[^{}]*\},?\n?', '\n', texto)
+
+tem_gastos = '"custom/gastos"' in texto
+tem_olho = '"image#gastos-olho"' in texto
+
+bloco = ""
+if not tem_gastos:
+    bloco += f'''
 "custom/gastos": {{
     "exec": "$HOME/.config/waybar/gastos-waybar.sh",
     "return-type": "json",
@@ -63,15 +89,34 @@ bloco = f'''
     "on-click-middle": "pkill -RTMIN+{sinal} waybar"
 }},
 '''
-i = texto.index("{")
-open(caminho, "w", encoding="utf-8").write(texto[:i+1] + bloco + texto[i+1:])
+if not tem_olho:
+    # Botão junto do ícone: alterna o borrão cinza do saldo. Mesmo sinal do
+    # custom/gastos para os dois se redesenharem juntos após o clique.
+    bloco += f'''
+"image#gastos-olho": {{
+    "exec": "$HOME/.config/waybar/gastos-olho.sh",
+    "size": 18,
+    "interval": 300,
+    "signal": {sinal},
+    "tooltip": true,
+    "on-click": "$HOME/.config/waybar/gastos-olho.sh --toggle"
+}},
+'''
+if bloco:
+    i = texto.index("{")
+    texto = texto[:i+1] + bloco + texto[i+1:]
+open(caminho, "w", encoding="utf-8").write(texto)
 PY
-    info "módulo custom/gastos: adicionado (sinal RTMIN+$SINAL)"
+    info "módulos custom/gastos e image#gastos-olho: configurados"
 fi
 
 # --------------------------------------------- posição na barra
 CONFIG="$(readlink -f "$WAYBAR/config")"
-if grep -q '"custom/gastos"' "$CONFIG"; then
+NECESSITA=0
+grep -q '"custom/gastos-olho"' "$CONFIG" && NECESSITA=1
+grep -q '"custom/gastos"' "$CONFIG" || NECESSITA=1
+grep -q '"image#gastos-olho"' "$CONFIG" || NECESSITA=1
+if [ "$NECESSITA" -eq 0 ]; then
     info "posição na barra: já configurada"
 else
     backup "$WAYBAR/config"
@@ -79,26 +124,40 @@ else
 import re, sys
 caminho = sys.argv[1]
 texto = open(caminho, encoding="utf-8").read()
-# Entra no começo da modules-right, à esquerda do custom/updates.
-m = re.search(r'("modules-right"\s*:\s*\[)', texto)
-if not m:
-    sys.exit("modules-right não encontrado")
-i = m.end()
-open(caminho, "w", encoding="utf-8").write(
-    texto[:i] + '\n    "custom/gastos",' + texto[i:])
+
+# Migração: tira a entrada do botão-olho antigo, se ainda estiver por aí.
+texto = re.sub(r'[ \t]*"custom/gastos-olho",\n?', '', texto)
+
+if '"image#gastos-olho"' not in texto:
+    if '"custom/gastos",' in texto:
+        # custom/gastos já está na barra: o botão entra logo depois dele,
+        # para ficar visualmente junto do ícone/saldo que ele controla.
+        alvo = '"custom/gastos",'
+        i = texto.index(alvo) + len(alvo)
+        texto = texto[:i] + '\n    "image#gastos-olho",' + texto[i:]
+    else:
+        # Instalação nova: os dois entram juntos no começo da modules-right,
+        # à esquerda do custom/updates.
+        m = re.search(r'("modules-right"\s*:\s*\[)', texto)
+        if not m:
+            sys.exit("modules-right não encontrado")
+        i = m.end()
+        texto = texto[:i] + '\n    "custom/gastos",\n    "image#gastos-olho",' + texto[i:]
+
+open(caminho, "w", encoding="utf-8").write(texto)
 PY
-    info "posição na barra: início da modules-right"
+    info "posição na barra: image#gastos-olho ao lado de custom/gastos"
 fi
 
 # --------------------------------------------- estilo
 ESTILO="$(readlink -f "$WAYBAR/style.css")"
-if grep -q 'custom-gastos' "$ESTILO"; then
-    info "estilo: já presente"
+if grep -q '#custom-gastos {' "$ESTILO"; then
+    info "estilo: cores de estado já presentes"
 else
-    backup "$WAYBAR/style.css"
+    backup "$ESTILO"
     cat >> "$ESTILO" <<'CSS'
 
-/* ---- GASTOS (ciclo da fatura) ---- */
+/* ---- GASTOS (mês da fatura) ---- */
 
 #custom-gastos {
     padding: 0 8px;
@@ -123,6 +182,59 @@ else
 }
 CSS
     info "estilo: cores de estado adicionadas"
+fi
+
+# --------------------------------------------- estilo: saldo oculto e botão
+# #custom-gastos-olho era o botão antigo (ícone de olho, módulo custom); o
+# image#gastos-olho não aceita classe dinâmica (só #gastos-olho e .empty,
+# fixos), então essas regras somem na migração e o #custom-gastos.oculto —
+# o borrão do próprio saldo, que continua valendo — fica de fora da faxina.
+NECESSITA=0
+grep -q '#custom-gastos-olho' "$ESTILO" && NECESSITA=1
+grep -q '#custom-gastos\.oculto' "$ESTILO" || NECESSITA=1
+grep -q '#gastos-olho' "$ESTILO" || NECESSITA=1
+if [ "$NECESSITA" -eq 0 ]; then
+    info "estilo: saldo oculto e botão já configurados"
+else
+    backup "$ESTILO"
+    python3 - "$ESTILO" <<'PY'
+import re, sys
+caminho = sys.argv[1]
+texto = open(caminho, encoding="utf-8").read()
+
+texto = re.sub(r'\n?#custom-gastos-olho(?::hover|\.oculto)?\s*\{[^{}]*\}\n?', '\n', texto)
+
+pecas = []
+if '#custom-gastos.oculto' not in texto:
+    pecas.append('''
+/* Sem cor + sombra desfocada: o GTK não tem filter:blur em texto, mas
+   text-shadow some com o número e deixa só um borrão cinza no lugar. */
+#custom-gastos.oculto {
+    color: transparent;
+    text-shadow: 0 0 8px rgba(190, 190, 200, 0.85);
+}
+''')
+if '#gastos-olho' not in texto:
+    pecas.append('''
+#gastos-olho {
+    padding: 0 8px 0 0;
+    opacity: 0.80;
+    transition: opacity 0.20s ease;
+}
+
+#gastos-olho:hover {
+    opacity: 1;
+}
+''')
+
+if pecas:
+    tem_cabecalho = 'GASTOS: saldo oculto' in texto or 'GASTOS: botão-olho' in texto
+    cabecalho = '' if tem_cabecalho else '\n/* ---- GASTOS: saldo oculto e botão ---- */\n'
+    texto = texto.rstrip('\n') + '\n' + cabecalho + ''.join(pecas)
+
+open(caminho, 'w', encoding='utf-8').write(texto)
+PY
+    info "estilo: saldo oculto e botão configurados"
 fi
 
 # --------------------------------------------- atalho do Hyprland

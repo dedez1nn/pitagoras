@@ -162,12 +162,12 @@ def _aba(pai: ET.Element, nome: str, grade: dict[tuple[int, int], Cel]) -> None:
             _celula(linha, grade.get((r, c), vazio()))
 
 
-def _grade_ciclo(con, ciclo) -> dict[tuple[int, int], Cel]:
-    """Reproduz o layout da planilha original para um ciclo."""
+def _grade_mes(con, mes) -> dict[tuple[int, int], Cel]:
+    """Reproduz o layout da planilha original para um mês."""
     g: dict[tuple[int, int], Cel] = {}
-    cid = ciclo["id"]
-    ini = date.fromisoformat(ciclo["inicio"])
-    fim = date.fromisoformat(ciclo["fim"])
+    cid = mes["id"]
+    ini = date.fromisoformat(mes["inicio"])
+    fim = date.fromisoformat(mes["fim"])
 
     g[(0, 0)] = cabec("RECEBIMENTO")
     g[(0, 4)] = cabec(
@@ -175,7 +175,7 @@ def _grade_ciclo(con, ciclo) -> dict[tuple[int, int], Cel]:
         f" – {fim.day} {MESES_ABREV[fim.month - 1].lower()})"
     )
     g[(1, 0)] = txt("TOTAL")
-    g[(2, 0)] = moeda(ciclo["recebimento_cents"])
+    g[(2, 0)] = moeda(mes["recebimento_cents"])
 
     for c, t in enumerate(["CATEGORIA", "PCT ESTIP.", "VALOR"]):
         g[(3, c)] = cabec(t)
@@ -200,10 +200,10 @@ def _grade_ciclo(con, ciclo) -> dict[tuple[int, int], Cel]:
         g[(r, 14)] = pct(cat["pct_do_recebimento"] / 100, f"of:=[.N{r + 1}]/[.$A$3]")
 
     n_cats = len(resumo)
-    g[(3, 3)] = moeda(ciclo["recebimento_cents"], f"of:=SUM([.C5:.C{4 + n_cats}])")
+    g[(3, 3)] = moeda(mes["recebimento_cents"], f"of:=SUM([.C5:.C{4 + n_cats}])")
     lin_total = 4 + n_cats + 1
     g[(lin_total, 12)] = cabec("TOTAL")
-    tot = db.totais_ciclo(con, cid)
+    tot = db.totais_mes(con, cid)
     g[(lin_total, 13)] = moeda(tot["total_cents"], f"of:=SUM([.N5:.N{4 + n_cats}])")
 
     lancamentos = sorted(db.listar_lancamentos(con, cid), key=lambda x: (x["data"], x["id"]))
@@ -249,7 +249,7 @@ def _grade_resumo(con) -> dict[tuple[int, int], Cel]:
         g[(r, 0)] = txt(linha["rotulo"])
         for j, c in enumerate(cats):
             valor = linha["categorias"].get(c["id"], 0)
-            # Aponta para a aba do ciclo, como as referências cruzadas originais.
+            # Aponta para a aba do mês, como as referências cruzadas originais.
             g[(r, 1 + j)] = moeda(valor, f"of:=['{linha['rotulo']}'.N{5 + j}]")
         g[(r, 1 + len(cats))] = moeda(
             linha["total_cents"],
@@ -265,8 +265,8 @@ def _content(con) -> bytes:
     corpo = ET.SubElement(raiz, _q("office", "body"))
     planilha = ET.SubElement(corpo, _q("office", "spreadsheet"))
 
-    for ciclo in db.listar_ciclos(con):
-        _aba(planilha, ciclo["rotulo"], _grade_ciclo(con, ciclo))
+    for mes in db.listar_meses(con):
+        _aba(planilha, mes["rotulo"], _grade_mes(con, mes))
     _aba(planilha, "Resumo", _grade_resumo(con))
 
     xml = ET.tostring(raiz, encoding="unicode")

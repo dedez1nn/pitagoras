@@ -1,6 +1,6 @@
 # gastos
 
-Gerenciador de gastos organizado por **ciclo de fatura**, com atalho na waybar.
+Gerenciador de gastos organizado por **mês de fatura**, com atalho na waybar.
 
 Substitui a `planilha.ods` mantendo o export para ODS: o SQLite é a fonte de
 verdade, e `gastos exportar` regenera uma planilha viva (com fórmulas) para
@@ -31,7 +31,7 @@ config que altera.
 
 | Onde | O quê |
 |---|---|
-| **Waybar** | pílula com o total do ciclo, colorida por estado; clique abre o painel, direito lança |
+| **Waybar** | pílula com o total do mês, colorida por estado; clique abre o painel, direito lança |
 | **Rofi** (`Super+X`) | lançamento em uma linha: `ifood 40,69 lazer` |
 | **Painel** (clique na pílula) | histórico, gráficos, edição — janela dedicada sobre o wallpaper |
 
@@ -47,17 +47,19 @@ gastos add padaria avila 18,75    # categoria inferida do histórico
 gastos add jogo gog 67,22 jogos +2,35   # "+" marca IOF
 gastos add cantina 26 educacao 12/08    # data explícita, ou "ontem"
 
-gastos resumo                     # orçamento do ciclo por categoria
+gastos resumo                     # orçamento do mês por categoria
 gastos lancamentos --categoria lazer
 gastos rm 42
 
-gastos ciclo novo Set-26          # herda orçamento e lança as assinaturas
-gastos ciclo recebimento 1500
+gastos mes novo Set-26            # herda orçamento e lança as assinaturas
+gastos mes recebimento 1500
 gastos assinaturas listar
 
-gastos parcela 5828,57 11x529,87  # compara parcelar vs pagar à vista
+gastos parcela 5828,57 11x529,87       # compara parcelar vs pagar à vista
+gastos parcelamento registrar tv 320 10   # decidiu: materializa as 10 parcelas de 320
 gastos indicadores                # CDI, Selic e IPCA do Banco Central
 
+gastos importar extrato.csv       # extrato do Inter ou do Nubank, sem flag
 gastos exportar planilha-nova.ods
 gastos painel
 ```
@@ -67,13 +69,14 @@ gastos painel
 ```
 gastos/
   money.py         dinheiro em centavos (int) — float só na fronteira dos juros
-  ciclo.py         ciclo de fatura: em que fatura uma compra cai
+  ciclo.py         mês de fatura: em que fatura uma compra cai
   parser.py        linha livre -> lançamento, com inferência de categoria
   juros.py         Newton-Raphson e simulação de CDI (migrado de t.py)
   db.py            schema + agregações (os SUMIF da planilha viraram GROUP BY)
   indicadores.py   séries do Banco Central (SGS), com cache local
   ods_import.py    planilha -> banco
   ods_export.py    banco -> planilha, com fórmulas preservadas
+  csv_import.py    extrato do Inter/Nubank -> banco, sem duplicar
   cli.py           todos os comandos
   server.py        painel (http.server da stdlib)
   ui/index.html    o painel em si
@@ -92,8 +95,8 @@ precisa abrir instantaneamente. Sem venv para ativar, sem import pesado. Por
 isso o ODS é escrito à mão com `zipfile` + `ElementTree` em vez de `odfpy`, e o
 painel usa `http.server` em vez de FastAPI.
 
-**Ciclos guardam o próprio intervalo.** O ciclo importado mantém o intervalo
-exato da planilha (18/jul a 18/ago, com as duas pontas inclusivas). Ciclos
+**Meses guardam o próprio intervalo.** O mês importado mantém o intervalo
+exato da planilha (18/jul a 18/ago, com as duas pontas inclusivas). Meses
 novos seguem a regra canônica — do dia seguinte ao fechamento anterior até o
 fechamento — que não sobrepõe.
 
@@ -121,9 +124,12 @@ total da planilha até o centavo.
 
 Ele roda contra `tests/fixtures/exemplo.ods`, uma planilha sintética gerada por
 `tests/fixtures/gerar_fixture.py` — que reproduz de propósito o desalinhamento
-de colunas entre linhas que o LibreOffice produz. Planilhas na raiz do projeto
-são ignoradas pelo git: dados financeiros reais ficam fora do versionamento, no
-banco em `~/.local/share/gastos/`.
+de colunas entre linhas que o LibreOffice produz. O importador de extrato tem
+o par equivalente: `tests/fixtures/extrato_inter.csv` e `extrato_nubank.csv`,
+com nomes e valores fictícios cobrindo gasto, pagamento de fatura, entrada e
+aplicação. Planilhas e extratos `.csv` na raiz do projeto são ignorados pelo
+git: dados financeiros reais ficam fora do versionamento, no banco em
+`~/.local/share/gastos/`.
 
 Esse banco é a fonte de verdade e **não** está no repositório — inclua-o no seu
 backup, ou gere uma cópia legível com `gastos exportar planilha-nova.ods`.

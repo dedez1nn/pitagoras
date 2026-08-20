@@ -100,3 +100,9 @@ def cdi_anual(con) -> float:
     """CDI como fração (0,149 para 14,9%), para alimentar os cálculos de juros."""
     d = obter(con, "cdi")
     return (d["valor"] or 0.0) / 100.0
+
+
+def ipca_mensal(con) -> float | None:
+    """IPCA do mês como fração (0,005 para 0,5%), ou None se indisponível."""
+    d = obter(con, "ipca")
+    return (d["valor"] / 100.0) if d["valor"] is not None else None

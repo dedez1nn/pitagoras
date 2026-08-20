@@ -6,7 +6,7 @@ datas), então os valores entram sem passar por parse de texto formatado — e o
 total importado bate com o da planilha até o centavo.
 
 O layout esperado é o da aba Ago-26:
-  A3            recebimento do ciclo
+  A3            recebimento do mês
   E1            período, no formato "GASTOS (18 jul - 18 ago)"
   A5:B9         orçamento: categoria | percentual
   G:K           lançamentos: nome | categoria | IOF | valor | data
@@ -218,17 +218,17 @@ def importar(con, caminho: Path, substituir: bool = False) -> dict:
     from . import db
 
     abas = ler_ods(Path(caminho))
-    rel = {"ciclos": [], "assinaturas": 0, "total_cents": 0}
+    rel = {"meses": [], "assinaturas": 0, "total_cents": 0}
 
     for aba in abas:
-        existente = db.obter_ciclo(con, aba.rotulo)
+        existente = db.obter_mes(con, aba.rotulo)
         if existente and not substituir:
-            rel["ciclos"].append({"rotulo": aba.rotulo, "status": "já existe, pulado", "n": 0})
+            rel["meses"].append({"rotulo": aba.rotulo, "status": "já existe, pulado", "n": 0})
             continue
         if existente:
             con.execute("DELETE FROM ciclo WHERE id = ?", (existente["id"],))
 
-        ciclo_id = db.criar_ciclo(
+        mes_id = db.criar_mes(
             con, aba.rotulo, aba.recebimento_cents,
             inicio=aba.inicio, fim=aba.fim,
             orcamentos=aba.orcamento or None,
@@ -239,18 +239,18 @@ def importar(con, caminho: Path, substituir: bool = False) -> dict:
                    (ciclo_id, data, nome, categoria_id, valor_cents, iof_cents,
                     origem, criado_em)
                    VALUES (?,?,?,?,?,?,'import',datetime('now'))""",
-                (ciclo_id, l["data"].isoformat(), l["nome"], l["categoria_id"],
+                (mes_id, l["data"].isoformat(), l["nome"], l["categoria_id"],
                  l["valor_cents"], l["iof_cents"]),
             )
         total = sum(l["valor_cents"] + l["iof_cents"] for l in aba.lancamentos)
         rel["total_cents"] += total
-        rel["ciclos"].append({
+        rel["meses"].append({
             "rotulo": aba.rotulo, "status": "importado",
             "n": len(aba.lancamentos), "total_cents": total,
             "inicio": aba.inicio, "fim": aba.fim,
         })
 
-        # As assinaturas viram cadastro, para os próximos ciclos se lançarem sozinhos.
+        # As assinaturas viram cadastro, para os próximos meses se lançarem sozinhos.
         for s in aba.assinaturas:
             db.upsert_assinatura(con, s["nome"], s["valor_cents"], s["iof_cents"])
             rel["assinaturas"] += 1

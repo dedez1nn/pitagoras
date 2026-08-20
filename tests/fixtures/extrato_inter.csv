@@ -1,0 +1,12 @@
+ Extrato Conta Corrente
+Conta ;123456789
+Período ;01/07/2026 a 01/08/2026
+Saldo ;100,00
+
+Data Lançamento;Histórico;Descrição;Valor;Saldo
+20/07/2026;Compra no débito;Padaria Aurora         Cidade       Bra;-15,50;100,00
+19/07/2026;Pix enviado ;Fulano De Tal;-30,00;115,50
+18/07/2026;Aplicação;Cdb Porq Obj Banco X S A;-200,00;145,50
+17/07/2026;Pix recebido;Empresa Teste Ltda;50,00;345,50
+16/07/2026;Pagamento de fatura;;-300,00;295,50
+15/07/2026;Compra no débito;Mercado Teste          Cidade       Bra;-42,30;595,50

@@ -6,7 +6,7 @@ A importação tem que bater com a planilha de origem **até o centavo** — se 
 total muda, a migração perdeu dinheiro pelo caminho. É o teste mais importante
 da suíte (`TestImportacao.test_totais_batem_com_a_planilha`).
 
-Na migração real, os cinco totais por categoria e o total do ciclo bateram
+Na migração real, os cinco totais por categoria e o total do mês bateram
 exatamente com os da planilha.
 
 Os testes não usam a planilha pessoal: rodam contra
@@ -36,20 +36,20 @@ lançamentos entram e os totais fecham.
 As células já vêm tipadas no XML (`office:value` para dinheiro,
 `office:date-value` para datas), então nada passa por parse de texto formatado.
 
-## O limite do ciclo
+## O limite do mês
 
 A aba importada continha lançamentos nas **duas pontas** do período — o dia do
 fechamento anterior e o do fechamento atual, inclusive —, o que dá um dia a
-mais do que um ciclo fechado deveria ter.
+mais do que um mês fechado deveria ter.
 
-- **O ciclo importado** guarda o intervalo exato que a planilha declarava no
+- **O mês importado** guarda o intervalo exato que a planilha declarava no
   cabeçalho, então os totais fecham.
-- **Ciclos novos** usam `ciclo.intervalo_canonico()`: do dia seguinte ao
-  fechamento anterior até o fechamento, sem sobreposição entre ciclos
+- **Meses novos** usam `ciclo.intervalo_canonico()`: do dia seguinte ao
+  fechamento anterior até o fechamento, sem sobreposição entre meses
   consecutivos.
 
 Consequência prática: pela regra canônica, uma compra feita no dia do
-fechamento anterior cai no ciclo *anterior*, não no importado. Os lançamentos
+fechamento anterior cai no mês *anterior*, não no importado. Os lançamentos
 nessa ponta da aba original são provavelmente resíduo de quando a planilha foi
 montada.
 
@@ -61,12 +61,12 @@ agregado** entre os gastos, digitado à mão.
 
 A importação faz as duas coisas:
 
-- mantém o lançamento agregado, para o total do ciclo fechar;
+- mantém o lançamento agregado, para o total do mês fechar;
 - cadastra cada serviço na tabela `assinatura`.
 
-A partir daí, `gastos ciclo novo` materializa cada assinatura como lançamento
+A partir daí, `gastos mes novo` materializa cada assinatura como lançamento
 próprio, com o IOF de cada uma. A granularidade melhora sem quebrar a
-reconciliação do ciclo antigo.
+reconciliação do mês antigo.
 
 ## De onde veio cada coisa
 

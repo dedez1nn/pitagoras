@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Módulo custom/gastos da waybar: imprime o JSON do ciclo atual.
+# Módulo custom/gastos da waybar: imprime o JSON do mês atual.
 #
 # A waybar é iniciada junto com a sessão e não herda o PATH do shell
 # interativo, então ~/.local/bin não está lá. O binário é resolvido por

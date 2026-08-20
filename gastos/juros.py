@@ -98,6 +98,39 @@ def simula_investimento(
     return historico, esgotou, rendimento_carencia
 
 
+def taxa_real_anual(taxa_anual: float, ipca_mensal: float) -> float:
+    """Retorno anual real (acima da inflação), pela equação de Fisher.
+
+    O IPCA do BCB vem mensal; anualiza compondo antes de descontar da taxa
+    nominal — comparar taxa anual com IPCA mensal direto subestimaria a
+    inflação acumulada do ano.
+    """
+    ipca_anual = (1 + ipca_mensal) ** 12 - 1
+    return (1 + taxa_anual) / (1 + ipca_anual) - 1
+
+
+def projetar_investimento(
+    valor_inicial: float, cdi_anual: float, ipca_mensal: float | None,
+    horizontes: list[int] = [3, 6, 12, 24],
+) -> list[dict]:
+    """Saldo projetado em cada horizonte, nominal (CDI) e real (CDI - IPCA).
+
+    "Real" mede o que o dinheiro realmente compra depois — é o número que
+    importa pra decidir se vale deixar aplicado. Some com IPCA indisponível
+    devolve só o nominal.
+    """
+    real_anual = taxa_real_anual(cdi_anual, ipca_mensal) if ipca_mensal is not None else None
+    out = []
+    for n in horizontes:
+        nominal, _, _ = simula_investimento(valor_inicial, cdi_anual, n)
+        item = {"meses": n, "nominal": round(nominal[-1][1], 2)}
+        if real_anual is not None:
+            real, _, _ = simula_investimento(valor_inicial, real_anual, n)
+            item["real"] = round(real[-1][1], 2)
+        out.append(item)
+    return out
+
+
 @dataclass
 class Cenario:
     nome: str

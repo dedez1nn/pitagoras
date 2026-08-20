@@ -14,12 +14,33 @@ from __future__ import annotations
 
 import calendar
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import date, timedelta
 
 from .config import DIA_FECHAMENTO, MESES_ABREV
 
 _ROTULO = re.compile(r"^([A-Za-z]{3})-(\d{2})$")
+_ROTULO_LIVRE = re.compile(r"^([A-Za-zçÇ]+)[\s\-/]*(\d{2,4})?$")
+_MES_POR_NOME = {
+    "jan": "Jan", "janeiro": "Jan",
+    "fev": "Fev", "fevereiro": "Fev",
+    "mar": "Mar", "marco": "Mar",
+    "abr": "Abr", "abril": "Abr",
+    "mai": "Mai", "maio": "Mai",
+    "jun": "Jun", "junho": "Jun",
+    "jul": "Jul", "julho": "Jul",
+    "ago": "Ago", "agosto": "Ago",
+    "set": "Set", "setembro": "Set",
+    "out": "Out", "outubro": "Out",
+    "nov": "Nov", "novembro": "Nov",
+    "dez": "Dez", "dezembro": "Dez",
+}
+
+
+def _slug(texto: str) -> str:
+    s = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    return s.lower()
 
 
 @dataclass(frozen=True)
@@ -63,6 +84,24 @@ def parse_rotulo(rotulo: str) -> tuple[int, int]:
     if abrev not in MESES_ABREV:
         raise ValueError(f"mês desconhecido em {rotulo!r}")
     return 2000 + aa, MESES_ABREV.index(abrev) + 1
+
+
+def normalizar_rotulo(texto: str, hoje: date | None = None) -> str | None:
+    """Aceita o nome do mês por extenso ou abreviado, acentuado ou não, com
+    separador solto e ano de 2 ou 4 dígitos — ou sem ano, assumindo o
+    corrente — e devolve o rótulo canônico ("Mmm-AA") que o resto do sistema
+    entende. "Set-26" já canônico passa direto. None se não reconhecer nada;
+    quem chama decide a mensagem de erro.
+    """
+    m = _ROTULO_LIVRE.match(texto.strip())
+    if not m:
+        return None
+    abrev = _MES_POR_NOME.get(_slug(m.group(1)))
+    if not abrev:
+        return None
+    ano_txt = m.group(2)
+    ano = int(ano_txt) % 100 if ano_txt else (hoje or date.today()).year % 100
+    return f"{abrev}-{ano:02d}"
 
 
 def rotulo_para_data(d: date, dia_fechamento: int = DIA_FECHAMENTO) -> str:

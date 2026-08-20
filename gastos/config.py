@@ -17,7 +17,11 @@ def _xdg(var: str, padrao: str) -> Path:
 DATA_DIR = _xdg("XDG_DATA_HOME", ".local/share") / "gastos"
 DB_PATH = Path(os.environ.get("GASTOS_DB") or DATA_DIR / "gastos.db")
 
-# Ciclo da fatura: fecha dia 18, vence dia 25 (mesmos valores de t.py).
+# Existência do arquivo = saldo oculto na waybar. Um flag simples em vez de
+# uma coluna no banco porque é estado de UI da barra, não dado financeiro.
+OCULTO_FLAG = DATA_DIR / "oculto"
+
+# Mês da fatura: fecha dia 18, vence dia 25 (mesmos valores de t.py).
 DIA_FECHAMENTO = 18
 DIA_VENCIMENTO = 25
 

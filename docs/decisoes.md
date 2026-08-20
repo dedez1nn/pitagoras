@@ -14,7 +14,7 @@ migrar e gerar a planilha sob demanda.
 
 **Por quê.** O arquivo travava quando aberto (havia um `.~lock` no diretório no
 início do trabalho), as fórmulas quebravam ao inserir linhas, e não havia como
-consultar direito. Consulta por ciclo e categoria é exatamente o que SQL faz
+consultar direito. Consulta por mês e categoria é exatamente o que SQL faz
 bem e o que `SUMIF` encadeado fazia mal.
 
 **Consequência.** O `.ods` gerado mantém as fórmulas vivas (`SUMIF`, `SUM`,
@@ -53,17 +53,17 @@ fracionárias por natureza.
 
 ---
 
-## 4. Cada ciclo guarda o próprio intervalo
+## 4. Cada mês guarda o próprio intervalo
 
 **Contexto.** A aba `Ago-26` cobre 18/jul a 18/ago — 32 dias, com as duas
-pontas inclusivas. A regra canônica de um ciclo que fecha dia 18 daria 31 dias.
+pontas inclusivas. A regra canônica de um mês que fecha dia 18 daria 31 dias.
 
 **Decisão.** `inicio` e `fim` são colunas da tabela `ciclo`, não derivadas.
 
 **Por quê.** Permite importar a planilha sem distorcer nada (os totais fecham
-no centavo) e ainda assim gerar ciclos novos sem sobreposição.
+no centavo) e ainda assim gerar meses novos sem sobreposição.
 
-**Consequência.** Ver [migracao.md](migracao.md#o-limite-do-ciclo).
+**Consequência.** Ver [migracao.md](migracao.md#o-limite-do-mes).
 
 ---
 
@@ -111,11 +111,63 @@ tracejado único marcando os 100% do orçamento.
 pareceriam igualmente estourados. Com eixo comum, a diferença é visível.
 
 **Consequência.** A escala é recalculada a cada render a partir do maior
-percentual do ciclo, com piso de 120%.
+percentual do mês, com piso de 120%.
 
 ---
 
-## 8. Revertida — perfil de navegador dedicado
+## 8. Extrato bancário: excluir por regex no histórico, não por categoria
+
+**Contexto.** O extrato do cartão (Inter, Nubank) mistura gasto de verdade com
+pagamento de fatura, Pix recebido e resgate — nenhum desses é gasto, mas
+todos aparecem como um movimento igual aos outros, só com sinal ou descrição
+diferente.
+
+**Decisão.** `csv_import.py` filtra por regex no texto bruto do histórico
+(`pagamento de fatura`, `recebido`, `resgate`, `crédito em conta`) e pelo
+sinal do valor, antes de qualquer inferência de categoria.
+
+**Por quê.** Pagamento de fatura é a conta corrente saldando compras que — se
+já lançadas uma a uma — já viraram gasto na hora da compra; contar de novo
+duplicaria o mês inteiro. Entrada é o banco te devolvendo ou te pagando, não
+você gastando. Aplicação financeira é a exceção: sai da conta como as
+outras, então vira gasto — mas sempre na categoria "investimento", que é
+exatamente o que essa categoria mede.
+
+**Consequência.** O extrato tem janela móvel (baixar de novo cobre datas já
+importadas), então cada movimento também é conferido contra o banco por
+data + valor + nome antes de virar lançamento — `importar` roda de novo sem
+duplicar. O que sobra sem categoria conhecida não é lançado sozinho: fica
+numa lista para lançar à mão, porque adivinhar categoria errada é pior que
+pedir para o usuário decidir.
+
+---
+
+## 9. Ocultar o saldo na waybar: borrão por CSS, não mascarar o texto
+
+**Contexto.** A waybar roda em GTK, que não tem `filter: blur()` para texto.
+As opções eram trocar o número por algo tipo `R$ ••••`, ou achar um jeito de
+imitar o blur visualmente.
+
+**Decisão.** A classe `#custom-gastos.oculto` usa `color: transparent` mais
+`text-shadow` desfocado — o número some e sobra uma mancha cinza no lugar do
+texto original, sem precisar gerar uma string mascarada.
+
+**Por quê.** GTK CSS aceita `text-shadow` mesmo sem suportar filtros de
+verdade, e o efeito visual (borrão cinza) é o que pedia o uso: bater o olho
+na barra sem que o valor fique legível de relance. `gastos waybar` também
+esconde o tooltip inteiro nesse estado — sem isso o detalhe por categoria
+continuaria vazando no hover mesmo com o texto principal escondido.
+
+**Consequência.** O botão que alterna o flag (`~/.local/share/gastos/oculto`)
+virou um módulo `image` à parte, não `custom`, porque só assim dava para usar
+um ícone de verdade (`gastos-pitagoras.png`) em vez de um glifo de fonte; o
+módulo `image` não aceita classe dinâmica, então o próprio botão não muda de
+aparência — só o tooltip e o pill ao lado. Detalhe completo em
+[desktop.md](desktop.md#o-botao-que-oculta-o-saldo).
+
+---
+
+## 10. Revertida — perfil de navegador dedicado
 
 **Tentativa.** Passar `--user-data-dir` próprio para o Brave, na expectativa de
 que assim ele respeitasse o `--class=gastos-painel` e a `windowrule` do
@@ -131,7 +183,7 @@ classe que o navegador realmente usa.
 
 ---
 
-## 9. Revertida — painel flutuante
+## 11. Revertida — painel flutuante
 
 **Tentativa.** `windowrule` com `float = on`, `center = on` e
 `size = 72% x 82%`, para o painel se comportar como widget, no espírito da

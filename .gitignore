@@ -1,7 +1,10 @@
-# Planilhas com dados reais não são versionadas — o banco é a fonte de verdade
-# e vive em ~/.local/share/gastos/. Só o fixture sintético dos testes entra.
+# Planilhas e extratos com dados reais não são versionados — o banco é a fonte
+# de verdade e vive em ~/.local/share/gastos/. Só o fixture sintético dos
+# testes entra.
 *.ods
 !tests/fixtures/*.ods
+/*.csv
+!tests/fixtures/*.csv
 .~lock.*#
 
 # Bancos e exports locais

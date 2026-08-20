@@ -10,7 +10,10 @@ O que `scripts/instalar.sh` altera fora do repositório, e como desfazer.
 | `~/.config/waybar/gastos-waybar.sh` | módulo da barra |
 | `~/.config/waybar/gastos-add.sh` | lançamento rápido via rofi |
 | `~/.config/waybar/gastos-painel.sh` | sobe o servidor e abre o painel |
+| `~/.config/waybar/gastos-olho.sh` | botão que oculta/mostra o saldo na barra |
+| `~/.config/waybar/gastos-pitagoras.png` | ícone desse botão |
 | `~/.local/share/gastos/gastos.db` | o banco |
+| `~/.local/share/gastos/oculto` | flag: existe ⇒ saldo oculto na barra |
 
 ## Arquivos alterados
 
@@ -19,9 +22,9 @@ Todos ganham backup com timestamp antes da primeira alteração
 
 | Arquivo | Alteração |
 |---|---|
-| `~/.config/waybar/UserModules` | bloco `"custom/gastos"` |
-| `~/.config/waybar/configs/[TOP] Andre Liquid Glass` | `"custom/gastos"` no início da `modules-right` |
-| `~/.config/waybar/style/[Extra] Liquid Glass.css` | `#custom-gastos` e as classes de estado |
+| `~/.config/waybar/UserModules` | blocos `"custom/gastos"` e `"image#gastos-olho"` |
+| `~/.config/waybar/configs/[TOP] Andre Liquid Glass` | `"custom/gastos"` e `"image#gastos-olho"` lado a lado na `modules-right` |
+| `~/.config/waybar/style/[Extra] Liquid Glass.css` | `#custom-gastos` com as classes de estado, `#custom-gastos.oculto` (borrão) e `#gastos-olho` |
 | `~/.config/hypr/configs/Keybinds.conf` | `bindd = $mainMod, X, lançar gasto, …` |
 
 O instalador é idempotente: rodar de novo não duplica nada.
@@ -46,6 +49,41 @@ pílula atualiza na hora em vez de esperar os 5 minutos.
 A cor vem da classe, e as classes usam as mesmas cores dos outros módulos do
 tema. Uma categoria estourada deixa a pílula em âmbar **mesmo com o total
 dentro do orçamento** — é justamente o caso que a planilha escondia.
+
+## O botão que oculta o saldo
+
+Um segundo módulo, `image#gastos-olho`, fica colado ao `custom/gastos` e
+alterna a visibilidade do saldo. É um módulo `image` (não `custom`): mostra
+de verdade o arquivo `gastos-pitagoras.png` em vez de um glifo de fonte, e
+por isso o contrato do `exec` também é diferente — texto puro, duas linhas
+(`$caminho_do_ícone\n$tooltip`), não o JSON que `custom/gastos` devolve:
+
+```
+exec      gastos-olho.sh              on-click  gastos-olho.sh --toggle
+size      18px                        tooltip   mostrar saldo / ocultar saldo
+```
+
+O clique chama `gastos oculto --toggle`, que cria ou apaga
+`~/.local/share/gastos/oculto` (via `DATA_DIR`, então respeita
+`XDG_DATA_HOME` como o resto do banco), e então sinaliza a barra (`RTMIN+6`,
+o mesmo sinal do módulo principal) para redesenhar os dois na hora. Com o
+flag presente, `gastos waybar` devolve `"text": "󰄨 ••••"` e
+`"class": "oculto"` — a classe sobrepõe good/warn/crit de propósito, senão a
+cor do estado ainda entregaria "deu ruim" com o número escondido.
+
+O GTK (waybar) não tem `filter: blur()` para texto, então o borrão cinza é
+feito com `color: transparent` + `text-shadow` desfocado em
+`#custom-gastos.oculto` — o número some e sobra só uma mancha cinza no lugar.
+Essa regra é do pill (`custom/gastos`), não do botão: o módulo `image` só
+aceita as classes fixas `#gastos-olho` e `#gastos-olho.empty` (sem "oculto"
+dinâmico), então o ícone do Pitágoras fica sempre igual — quem muda é só o
+tooltip.
+
+**Existiu uma versão anterior** desse botão como módulo `custom/gastos-olho`
+(glifo de olho 󰈈/󰈉 em vez do ícone). `scripts/instalar.sh` detecta esses
+resquícios (bloco no `UserModules`, entrada no `modules-right`, regras
+`#custom-gastos-olho*` no CSS) e migra sozinho na próxima vez que rodar —
+não precisa desinstalar a mão.
 
 ## Três armadilhas encontradas
 
@@ -98,7 +136,7 @@ cp "style/[Extra] Liquid Glass.css.bak-AAAAMMDD-HHMMSS" "style/[Extra] Liquid Gl
 cp ~/.config/hypr/configs/Keybinds.conf.bak-AAAAMMDD-HHMMSS ~/.config/hypr/configs/Keybinds.conf
 
 # 2. remover o que foi instalado
-rm -f ~/.local/bin/gastos ~/.config/waybar/gastos-*.sh
+rm -f ~/.local/bin/gastos ~/.config/waybar/gastos-*.sh ~/.local/share/gastos/oculto
 
 # 3. recarregar
 pkill -SIGUSR2 waybar && hyprctl reload

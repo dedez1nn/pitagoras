@@ -17,7 +17,7 @@ import webbrowser
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from . import ciclo as ciclo_mod
 from . import db, indicadores, juros
@@ -60,19 +60,26 @@ def _wallpaper() -> Path | None:
 
 
 def _estado(con, rotulo: str | None = None) -> dict:
-    c = db.obter_ciclo(con, rotulo) if rotulo else db.ciclo_atual(con)
+    alvo = (ciclo_mod.normalizar_rotulo(rotulo) or rotulo) if rotulo else None
+    c = db.obter_mes(con, alvo) if alvo else db.mes_atual(con)
     if c is None:
-        return {"vazio": True, "ciclos": []}
+        return {"vazio": True, "meses": []}
 
     resumo = db.resumo_categorias(con, c["id"])
-    tot = db.totais_ciclo(con, c["id"])
+    tot = db.totais_mes(con, c["id"])
     fim = date.fromisoformat(c["fim"])
     inicio = date.fromisoformat(c["inicio"])
     hoje = date.today()
 
+    ind = indicadores.todos(con)
+    cdi = (ind["cdi"]["valor"] or 0.0) / 100.0
+    ipca_valor = ind["ipca"]["valor"]
+    ipca = (ipca_valor / 100.0) if ipca_valor is not None else None
+    saldo_investido = db.saldo_investido(con)
+
     return {
         "vazio": False,
-        "ciclo": {
+        "mes": {
             "rotulo": c["rotulo"], "inicio": c["inicio"], "fim": c["fim"],
             "recebimento_cents": c["recebimento_cents"],
             "dias": (fim - inicio).days + 1,
@@ -86,8 +93,13 @@ def _estado(con, rotulo: str | None = None) -> dict:
         "serie": db.serie_diaria(con, c["id"]),
         "assinaturas": [dict(a) for a in db.listar_assinaturas(con)],
         "parcelamentos": db.listar_parcelamentos(con),
-        "indicadores": indicadores.todos(con),
-        "ciclos": [r["rotulo"] for r in db.listar_ciclos(con)],
+        "indicadores": ind,
+        "investimento": {
+            "saldo_cents": saldo_investido,
+            "projecao": juros.projetar_investimento(saldo_investido / 100.0, cdi, ipca),
+            "resgates": db.listar_resgates(con),
+        },
+        "meses": [r["rotulo"] for r in db.listar_meses(con)],
         "historico": db.historico_mensal(con),
         "wallpaper": _wallpaper() is not None,
     }
@@ -142,7 +154,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if u.path == "/api/estado":
             with db.sessao() as con:
-                return self._json(_estado(con, (q.get("ciclo") or [None])[0]))
+                return self._json(_estado(con, (q.get("mes") or [None])[0]))
 
         if u.path == "/api/wallpaper":
             wp = _wallpaper()
@@ -204,13 +216,16 @@ class Handler(BaseHTTPRequestHandler):
                 novo = db.inserir_lancamento(con, quando, nome, cat, valor, iof)
                 return self._json({"ok": True, "id": novo, "estado": _estado(con)})
 
-        if u.path == "/api/ciclo":
+        if u.path == "/api/mes":
             with db.sessao() as con:
-                rotulo = str(dados.get("rotulo") or "").strip()
-                if not rotulo:
+                bruto = str(dados.get("rotulo") or "").strip()
+                if not bruto:
                     return self._json({"ok": False, "erro": "informe o rótulo, ex: Set-26"}, 400)
-                if db.obter_ciclo(con, rotulo):
-                    return self._json({"ok": False, "erro": f"ciclo {rotulo} já existe"}, 400)
+                rotulo = ciclo_mod.normalizar_rotulo(bruto)
+                if rotulo is None:
+                    return self._json({"ok": False, "erro": f"não reconheci o mês {bruto!r}"}, 400)
+                if db.obter_mes(con, rotulo):
+                    return self._json({"ok": False, "erro": f"mês {rotulo} já existe"}, 400)
 
                 if dados.get("recebimento"):
                     try:
@@ -224,14 +239,14 @@ class Handler(BaseHTTPRequestHandler):
                     rec = ult["recebimento_cents"] if ult else 0
 
                 try:
-                    cid = db.criar_ciclo(con, rotulo, rec)
+                    mid = db.criar_mes(con, rotulo, rec)
                 except ValueError as e:
                     return self._json({"ok": False, "erro": str(e)}, 400)
 
-                c = db.obter_ciclo(con, rotulo)
+                c = db.obter_mes(con, rotulo)
                 inicio = date.fromisoformat(c["inicio"])
-                db.lancar_assinaturas(con, cid, inicio)
-                db.lancar_parcelamentos(con, cid, inicio)
+                db.lancar_assinaturas(con, mid, inicio)
+                db.lancar_parcelamentos(con, mid, inicio)
                 return self._json({"ok": True, "estado": _estado(con, rotulo)})
 
         if u.path == "/api/parcela":
@@ -257,6 +272,26 @@ class Handler(BaseHTTPRequestHandler):
                     "cenarios": [vars(r) for r in res], "melhor": vars(melhor),
                 })
 
+        if u.path == "/api/resgate":
+            with db.sessao() as con:
+                try:
+                    valor = parse_money(dados["valor"])
+                except (KeyError, ValueError) as e:
+                    return self._json({"ok": False, "erro": f"valor inválido: {e}"}, 400)
+
+                nome = str(dados.get("nome") or "").strip() or None
+                lanc_id = dados.get("lancamento_id")
+                if lanc_id is not None:
+                    try:
+                        lanc_id = int(lanc_id)
+                    except ValueError:
+                        return self._json({"ok": False, "erro": "lancamento_id inválido"}, 400)
+                    if not con.execute("SELECT 1 FROM lancamento WHERE id=?", (lanc_id,)).fetchone():
+                        return self._json({"ok": False, "erro": "lançamento não encontrado"}, 404)
+
+                novo = db.registrar_resgate(con, valor, nome, lanc_id)
+                return self._json({"ok": True, "id": novo, "estado": _estado(con)})
+
         self.send_error(404)
 
     # ----------------------------------------------------------- DELETE
@@ -271,6 +306,20 @@ class Handler(BaseHTTPRequestHandler):
                 if not db.remover_lancamento(con, lid):
                     return self._json({"ok": False, "erro": "não encontrado"}, 404)
                 return self._json({"ok": True, "estado": _estado(con)})
+
+        if u.path.startswith("/api/mes/"):
+            bruto = unquote(u.path[len("/api/mes/"):])
+            rotulo = ciclo_mod.normalizar_rotulo(bruto) or bruto
+            with db.sessao() as con:
+                c = db.obter_mes(con, rotulo)
+                if c is None:
+                    return self._json({"ok": False, "erro": "não encontrado"}, 404)
+                try:
+                    db.remover_mes(con, c["id"])
+                except ValueError as e:
+                    return self._json({"ok": False, "erro": str(e)}, 400)
+                return self._json({"ok": True, "estado": _estado(con)})
+
         self.send_error(404)
 
 
