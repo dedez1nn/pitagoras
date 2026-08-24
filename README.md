@@ -1,7 +1,8 @@
-# gastos
+# <img src="scripts/gastos-pitagoras.png" width="28" align="middle"> Pitágoras
 
-Gerenciador de gastos organizado por **mês de fatura**, com CLI e painel web
-locais — e integração opcional com Waybar/Hyprland pra quem usa esse ambiente.
+Gerenciador de gastos organizado por **mês de fatura** — comando `gastos` na
+CLI, painel web local, e integração opcional com Waybar/Hyprland pra quem usa
+esse ambiente.
 
 Substitui a `planilha.ods` mantendo o export para ODS: o SQLite é a fonte de
 verdade, e `gastos exportar` regenera uma planilha viva (com fórmulas) para
