@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Pitágoras
+GenericName=Gerenciador de gastos
+Comment=Gastos por ciclo de fatura, com painel local
+Exec=/caminho/para/o/repositorio/scripts/gastos-painel.sh
+Icon=/caminho/para/o/repositorio/scripts/gastos-pitagoras.png
+Terminal=false
+Categories=Office;Finance;
+StartupNotify=true
+StartupWMClass=gastos-painel

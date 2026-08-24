@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 # Abre o painel: sobe o servidor local se ainda não estiver de pé e abre uma
 # janela dedicada do navegador (sem abas, sem barra de endereço).
+#
+# Genérico — não depende de Waybar nem de Hyprland. É o que o gastos.desktop
+# usa em qualquer ambiente Linux, e a integração opcional de Waybar reaproveita
+# este mesmo script como alvo do clique na barra.
 set -uo pipefail
 
-# A waybar/Hyprland não herdam o PATH do shell interativo; resolve por caminho
-# absoluto, caindo para o PATH se o binário estiver instalado em outro lugar.
+# Lançadores de menu e barras de status não herdam o PATH do shell
+# interativo; resolve por caminho absoluto, caindo para o PATH se o binário
+# estiver instalado em outro lugar.
 GASTOS_BIN="${GASTOS_BIN:-$HOME/.local/bin/gastos}"
 [ -x "$GASTOS_BIN" ] || GASTOS_BIN="$(command -v gastos 2>/dev/null || true)"
 if [ ! -x "$GASTOS_BIN" ]; then
@@ -33,8 +38,10 @@ fi
 
 # O --class é passado por educação, mas Chromium/Brave no Wayland ignoram ele
 # no modo --app e derivam o app_id do host da URL (brave-127.0.0.1__-Default).
-# Quem faz a janela flutuar é a windowrule do Hyprland, que casa por essa
-# classe — ver scripts/instalar.sh.
+# Só importa pra quem usa a integração opcional de Hyprland: é essa classe
+# que a windowrule casa para deixar a janela flutuante — ver
+# integrations/waybar/instalar.sh. Fora desse caso, a linha abaixo não muda
+# nada visível.
 #
 # Tentei um --user-data-dir dedicado para forçar a classe: não força, e ainda
 # custa dezenas de segundos de onboarding num perfil novo. Sem isso o Brave

@@ -9,6 +9,7 @@
 set -euo pipefail
 
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+NUCLEO="$(cd "$AQUI/../.." && pwd)"
 WAYBAR="$HOME/.config/waybar"
 HYPR="$HOME/.config/hypr/configs"
 CARIMBO="$(date +%Y%m%d-%H%M%S)"
@@ -47,12 +48,16 @@ backup() {
 echo "instalando a integração Waybar a partir de $AQUI"
 
 # ------------------------------------------------ scripts da waybar
-for s in gastos-waybar.sh gastos-add.sh gastos-painel.sh gastos-olho.sh; do
+# gastos-painel.sh vem do núcleo (scripts/) — não tem nada específico de
+# Waybar, é o mesmo lançador que o gastos.desktop usa em qualquer ambiente
+# Linux. Os outros três são específicos desta integração.
+for s in gastos-waybar.sh gastos-add.sh gastos-olho.sh; do
     install -m 755 "$AQUI/$s" "$WAYBAR/$s"
 done
+install -m 755 "$NUCLEO/scripts/gastos-painel.sh" "$WAYBAR/gastos-painel.sh"
 info "scripts: $WAYBAR/gastos-*.sh"
 
-install -m 644 "$AQUI/gastos-pitagoras.png" "$WAYBAR/gastos-pitagoras.png"
+install -m 644 "$NUCLEO/scripts/gastos-pitagoras.png" "$WAYBAR/gastos-pitagoras.png"
 info "ícone: $WAYBAR/gastos-pitagoras.png"
 
 # --------------------------------------------- módulo em UserModules

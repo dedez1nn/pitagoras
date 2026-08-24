@@ -19,6 +19,7 @@ set -euo pipefail
 
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="$HOME/.local/bin"
+APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 
 info() { printf '  %s\n' "$*"; }
 
@@ -30,9 +31,28 @@ sed "s|^GASTOS_RAIZ=.*|GASTOS_RAIZ=\"\${GASTOS_RAIZ:-$RAIZ}\"|" \
 chmod +x "$BIN/gastos"
 info "comando: $BIN/gastos"
 
+# --------------------------------------------- entrada no menu (Linux)
+# Registra "Pitágoras" no menu de aplicativos de qualquer ambiente gráfico
+# (GNOME, KDE, XFCE...) — não depende de Waybar nem de Hyprland. O painel
+# já roda em qualquer SO; isto só resolve o "onde eu clico" no Linux.
+mkdir -p "$APPS"
+sed -e "s|^Exec=.*|Exec=$RAIZ/scripts/gastos-painel.sh|" \
+    -e "s|^Icon=.*|Icon=$RAIZ/scripts/gastos-pitagoras.png|" \
+    "$RAIZ/scripts/gastos.desktop" > "$APPS/gastos.desktop"
+chmod 644 "$APPS/gastos.desktop"
+if command -v desktop-file-validate >/dev/null 2>&1; then
+    desktop-file-validate "$APPS/gastos.desktop" \
+        && info "menu: $APPS/gastos.desktop (válido)" \
+        || info "menu: $APPS/gastos.desktop (aviso do validador acima, não bloqueia)"
+else
+    info "menu: $APPS/gastos.desktop"
+fi
+command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS" 2>/dev/null || true
+
 echo
 echo "pronto. \`$BIN/gastos\` já funciona — confira com: gastos resumo"
 echo "(garanta que $BIN está no seu PATH)"
+echo "e \"Pitágoras\" já aparece no menu de aplicativos"
 echo
 echo "usa Waybar? a integração opcional fica em:"
 echo "  integrations/waybar/instalar.sh"
