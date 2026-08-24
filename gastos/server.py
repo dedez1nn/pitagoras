@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from . import ciclo as ciclo_mod
 from . import db, indicadores, juros
-from .config import DIA_FECHAMENTO, DIA_VENCIMENTO, PORTA_PAINEL
+from .config import DIA_FECHAMENTO, DIA_VENCIMENTO, PORTA_PAINEL, WALLPAPERS_DIR, WALLPAPER_ESCOLHIDO
 from .money import parse as parse_money
 from .parser import mapa_categorias, parse_linha
 
@@ -31,7 +31,35 @@ EXT_IMAGEM = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
               ".webp": "image/webp", ".jxl": "image/jxl", ".bmp": "image/bmp"}
 
 
-def _wallpaper() -> Path | None:
+def _wallpaper_manual() -> Path | None:
+    """Resolve o arquivo escolhido manualmente no painel, se houver e existir."""
+    if not WALLPAPER_ESCOLHIDO.is_file():
+        return None
+    try:
+        nome = WALLPAPER_ESCOLHIDO.read_text(errors="replace").strip()
+    except OSError:
+        return None
+    if not nome:
+        return None
+    return _resolver_wallpaper(nome)
+
+
+def _resolver_wallpaper(nome: str) -> Path | None:
+    """Valida um nome de arquivo dentro de WALLPAPERS_DIR, sem escapar da pasta."""
+    if not nome or "/" in nome or "\\" in nome:
+        return None
+    caminho = WALLPAPERS_DIR / nome
+    try:
+        if caminho.resolve().parent != WALLPAPERS_DIR.resolve():
+            return None
+    except OSError:
+        return None
+    if caminho.is_file() and caminho.suffix.lower() in EXT_IMAGEM:
+        return caminho
+    return None
+
+
+def _wallpaper_hyprpaper() -> Path | None:
     """Lê o wallpaper ativo do hyprpaper.conf.
 
     O painel usa a mesma imagem de fundo do desktop, então os painéis de vidro
@@ -57,6 +85,11 @@ def _wallpaper() -> Path | None:
         if caminho.is_file() and caminho.suffix.lower() in EXT_IMAGEM:
             return caminho
     return None
+
+
+def _wallpaper() -> Path | None:
+    """Wallpaper efetivo do painel: escolha manual, senão o do hyprpaper."""
+    return _wallpaper_manual() or _wallpaper_hyprpaper()
 
 
 def _estado(con, rotulo: str | None = None) -> dict:
@@ -157,7 +190,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(_estado(con, (q.get("mes") or [None])[0]))
 
         if u.path == "/api/wallpaper":
-            wp = _wallpaper()
+            arquivo = (q.get("arquivo") or [None])[0]
+            wp = _resolver_wallpaper(arquivo) if arquivo else _wallpaper()
             if wp is None:
                 self.send_error(404)
                 return
@@ -173,6 +207,18 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(corpo)
             return
+
+        if u.path == "/api/wallpapers":
+            try:
+                itens = sorted(
+                    p.name for p in WALLPAPERS_DIR.iterdir()
+                    if p.is_file() and p.suffix.lower() in EXT_IMAGEM
+                )
+            except OSError:
+                itens = []
+            manual = WALLPAPER_ESCOLHIDO.read_text(errors="replace").strip() \
+                if WALLPAPER_ESCOLHIDO.is_file() else ""
+            return self._json({"itens": itens, "escolhido": manual or None})
 
         if u.path == "/api/indicadores":
             with db.sessao() as con:
@@ -291,6 +337,17 @@ class Handler(BaseHTTPRequestHandler):
 
                 novo = db.registrar_resgate(con, valor, nome, lanc_id)
                 return self._json({"ok": True, "id": novo, "estado": _estado(con)})
+
+        if u.path == "/api/wallpaper":
+            arquivo = str(dados.get("arquivo") or "").strip()
+            if not arquivo:
+                WALLPAPER_ESCOLHIDO.unlink(missing_ok=True)
+                return self._json({"ok": True, "escolhido": None})
+            if _resolver_wallpaper(arquivo) is None:
+                return self._json({"ok": False, "erro": "imagem não encontrada"}, 404)
+            WALLPAPER_ESCOLHIDO.parent.mkdir(parents=True, exist_ok=True)
+            WALLPAPER_ESCOLHIDO.write_text(arquivo)
+            return self._json({"ok": True, "escolhido": arquivo})
 
         self.send_error(404)
 

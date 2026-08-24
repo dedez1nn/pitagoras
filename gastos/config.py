@@ -21,6 +21,15 @@ DB_PATH = Path(os.environ.get("GASTOS_DB") or DATA_DIR / "gastos.db")
 # uma coluna no banco porque é estado de UI da barra, não dado financeiro.
 OCULTO_FLAG = DATA_DIR / "oculto"
 
+# Pasta de onde o painel deixa escolher o wallpaper manualmente. Por padrão
+# é a mesma pasta que o hyprpaper já usa; dá para apontar para outro lugar
+# via env var sem mexer em código.
+WALLPAPERS_DIR = Path(os.environ.get("GASTOS_WALLPAPERS") or Path.home() / "Imagens" / "wallpapers")
+
+# Nome do arquivo escolhido manualmente no painel, se houver. Arquivo vazio
+# ou ausente = usa o wallpaper ativo do hyprpaper (comportamento automático).
+WALLPAPER_ESCOLHIDO = DATA_DIR / "wallpaper_escolhido"
+
 # Mês da fatura: fecha dia 18, vence dia 25 (mesmos valores de t.py).
 DIA_FECHAMENTO = 18
 DIA_VENCIMENTO = 25
