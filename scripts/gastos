@@ -2,5 +2,15 @@
 # Wrapper do comando `gastos`, apontando para o repositório.
 # O pacote não tem dependências, então roda com o Python do sistema — sem
 # venv para ativar, o que importa porque a waybar chama isso a cada ciclo.
-GASTOS_RAIZ="${GASTOS_RAIZ:-/caminho/para/o/repositorio}"
+#
+# GASTOS_RAIZ é preenchido por scripts/instalar.sh (via sed) na cópia que
+# vai para ~/.local/bin/gastos — cada instalação aponta pro clone de onde
+# rodou o instalador. Rodar este arquivo direto da fonte, sem instalar,
+# exige a variável explícita.
+GASTOS_RAIZ="${GASTOS_RAIZ:-}"
+if [ -z "$GASTOS_RAIZ" ]; then
+    echo "GASTOS_RAIZ não definido. Rode scripts/instalar.sh," \
+         "ou exporte GASTOS_RAIZ apontando para a raiz deste repositório." >&2
+    exit 1
+fi
 exec python3 -c "import sys; sys.path.insert(0, '$GASTOS_RAIZ'); from gastos.cli import main; sys.exit(main())" "$@"
