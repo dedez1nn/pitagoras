@@ -1,6 +1,7 @@
 # gastos
 
-Gerenciador de gastos organizado por **mês de fatura**, com atalho na waybar.
+Gerenciador de gastos organizado por **mês de fatura**, com CLI e painel web
+locais — e integração opcional com Waybar/Hyprland pra quem usa esse ambiente.
 
 Substitui a `planilha.ods` mantendo o export para ODS: o SQLite é a fonte de
 verdade, e `gastos exportar` regenera uma planilha viva (com fórmulas) para
@@ -15,29 +16,100 @@ elimina o trabalho manual de copiar aba e reajustar referências a cada mês.
 
 ## Instalação
 
+Sem dependências além do Python 3.11+ — o pacote é stdlib puro.
+
+**Linux, qualquer distribuição/ambiente gráfico:**
+
 ```bash
-./scripts/instalar.sh          # comando, módulo da waybar, atalho, regra de janela
+./scripts/instalar.sh          # comando `gastos` + entrada "Pitágoras" no menu
 gastos importar planilha.ods   # migra o histórico
+gastos painel                  # abre o painel web
+```
+
+Usa Waybar? Depois do passo acima, rode também a integração opcional:
+
+```bash
+./integrations/waybar/instalar.sh   # módulo na barra, atalho, regra de janela
 pkill -SIGUSR2 waybar && hyprctl reload
 ```
 
-Sem dependências além do Python 3.11+. O pacote é stdlib puro, então a waybar
-e o rofi rodam com o Python do sistema, sem venv para ativar.
+Os dois instaladores são idempotentes e fazem backup com timestamp de todo
+arquivo de config que alteram.
 
-O instalador é idempotente e faz backup com timestamp de todo arquivo de
-config que altera.
+**Windows:**
 
-## As quatro superfícies
+```powershell
+.\scripts\instalar.ps1
+```
 
-| Onde | O quê |
+Cria o comando `gastos` e um atalho "Pitágoras" no Menu Iniciar. Ver o aviso
+em [Portabilidade](#portabilidade) antes de depender disso.
+
+## Portabilidade
+
+Este projeto foi desenvolvido e é usado diariamente só num ambiente: **CachyOS
+(Arch) + Hyprland + Waybar**. É o único que está de fato testado.
+
+O núcleo (`gastos/*.py` — CLI e painel web) é stdlib Python puro, sem nenhuma
+chamada específica de sistema operacional (conferido por leitura de código: os
+únicos imports são `sqlite3`, `http.server`, `webbrowser`, `urllib`,
+`argparse`, `xml.etree`, `zipfile` e afins). Pela lógica, deveria rodar em
+qualquer SO com Python 3.11+ — mas **isso nunca foi executado de verdade fora
+de Linux**. Trate como "deveria funcionar", não como "funciona confirmado":
+
+| Ambiente | Situação |
 |---|---|
-| **Waybar** | pílula com o total do mês, colorida por estado; clique abre o painel, direito lança |
-| **Rofi** (`Super+X`) | lançamento em uma linha: `ifood 40,69 lazer` |
-| **Painel** (clique na pílula) | histórico, gráficos, edição — janela dedicada sobre o wallpaper |
+| CLI + painel web, Linux | ✅ testado, uso diário |
+| Integração Waybar/Hyprland | ✅ testada, uso diário |
+| CLI + painel web, outras distros/DEs Linux | ⚠️ deveria funcionar (mesmo código), não testado num ambiente diferente |
+| CLI + painel web, Windows | ⚠️ deveria funcionar pelo mesmo motivo, **nunca rodado numa máquina Windows** |
+| Instalador Windows (`scripts/instalar.ps1`) | ⚠️ escrito a partir da documentação oficial da Microsoft, **não testado** |
+| macOS | ❓ não avaliado |
 
-O painel entra no tiling do Hyprland como qualquer outra janela. Para abri-lo
-flutuante e centrado, estilo widget: `GASTOS_JANELA=flutuante ./scripts/instalar.sh`.
-| **CLI** | tudo, inclusive o que as outras três chamam por baixo |
+### Quer testar ou implementar suporte a outro ambiente?
+
+Se você tem Windows, uma distro/DE diferente, ou macOS à mão e quer validar
+ou completar o suporte, o prompt abaixo (pra usar com Claude Code ou outro
+assistente com acesso ao repositório) audita o que já existe e monta um plano
+antes de escrever código:
+
+```
+Leia docs/arquitetura.md e a seção "Portabilidade" do README deste
+repositório. O núcleo (gastos/*.py) é stdlib Python puro e deveria ser
+multiplataforma, mas só foi testado em Linux (CachyOS + Hyprland + Waybar).
+
+Meu ambiente é: <SO / distro / ambiente gráfico>.
+
+1. Rode a CLI (`gastos status`, `gastos add`, `gastos painel`) e confirme
+   se funciona como está, ou levante o que quebra.
+2. Se for Windows: teste scripts/instalar.ps1, scripts/gastos-painel.ps1 e
+   scripts/gastos.cmd — eles nunca rodaram numa máquina Windows de verdade.
+   Se for Linux com outro DE: confirme se scripts/instalar.sh registra
+   "Pitágoras" corretamente no menu de aplicativos.
+3. Para qualquer coisa que faltar (um adaptador de bandeja do sistema, uma
+   integração com outro DE, etc.), siga o padrão em integrations/waybar/ —
+   um adaptador que só consome `gastos status --json` e traduz para o
+   contrato daquele ambiente, sem tocar no núcleo.
+4. Monte um plano etapa por etapa antes de implementar, com um jeito de eu
+   verificar cada etapa. Não presuma que o meu ambiente é igual ao do autor.
+```
+
+Achou algo quebrado ou quer contribuir uma integração nova? Abra uma issue
+ou PR — ver [decisoes.md #12](docs/decisoes.md#12-núcleo-desacoplado-das-integrações-ambiente)
+pra entender por que o núcleo e as integrações ambiente foram separados.
+
+## As superfícies
+
+| Onde | Ambiente | O quê |
+|---|---|---|
+| **CLI** | qualquer um | tudo, inclusive o que as outras superfícies chamam por baixo |
+| **Painel** (`gastos painel`, ou clicando em "Pitágoras" no menu) | qualquer um | histórico, gráficos, edição — janela dedicada do navegador |
+| **Waybar** | Linux + Waybar (opcional) | pílula com o total do mês, colorida por estado; clique abre o painel, direito lança |
+| **Rofi** (`Super+X`) | Linux + Hyprland (opcional) | lançamento em uma linha: `ifood 40,69 lazer` |
+
+O painel entra no tiling do Hyprland como qualquer outra janela (só quando a
+integração Waybar está instalada). Para abri-lo flutuante e centrado, estilo
+widget: `GASTOS_JANELA=flutuante ./integrations/waybar/instalar.sh`.
 
 ## Comandos
 
@@ -48,6 +120,7 @@ gastos add jogo gog 67,22 jogos +2,35   # "+" marca IOF
 gastos add cantina 26 educacao 12/08    # data explícita, ou "ontem"
 
 gastos resumo                     # orçamento do mês por categoria
+gastos status                     # estado resumido do mês (usado por integrações ambiente)
 gastos lancamentos --categoria lazer
 gastos rm 42
 
@@ -111,7 +184,7 @@ com um traço único no orçamento, então as categorias são comparáveis entre
 - [arquitetura.md](docs/arquitetura.md) — camadas, modelo de dados, API do painel
 - [decisoes.md](docs/decisoes.md) — as escolhas estruturais e as duas revertidas
 - [migracao.md](docs/migracao.md) — reconciliação com a planilha e suas armadilhas
-- [desktop.md](docs/desktop.md) — o que foi alterado na waybar e no Hyprland, e como reverter
+- [desktop.md](docs/desktop.md) — o que o instalador (núcleo e integração Waybar) altera fora do repositório, e como reverter
 
 ## Testes
 

@@ -15,7 +15,7 @@ orçamento do mês anterior e já lança as assinaturas recorrentes.
 
 ```
               ┌─────────────┐  ┌─────────────┐  ┌─────────────┐
-   superfícies│   waybar    │  │    rofi     │  │   painel    │
+   superfícies│status/waybar│  │    rofi     │  │   painel    │
               └──────┬──────┘  └──────┬──────┘  └──────┬──────┘
                      │                │                │ HTTP
                      └────────┬───────┘                │
@@ -38,10 +38,19 @@ orçamento do mês anterior e já lança as assinaturas recorrentes.
                         └──────────────────────────────────────┘
 ```
 
-As três superfícies do desktop não têm lógica própria: a waybar chama
-`gastos waybar`, o rofi chama `gastos add --json`, e o painel fala com
-`server.py`, que usa exatamente o mesmo parser e as mesmas agregações que a
-CLI. Um comportamento corrigido num lugar vale nos quatro.
+As superfícies não têm lógica de domínio própria: o rofi chama
+`gastos add --json`, o painel fala com `server.py` (que usa exatamente o
+mesmo parser e as mesmas agregações que a CLI), e uma barra de status chama
+`gastos status --json`. Um comportamento corrigido num lugar vale em todas.
+
+`gastos status --json` devolve o estado do mês de forma neutra — números e
+um `estado` semântico (`good`/`warn`/`crit`/`vazio`/`oculto`), sem glifo de
+fonte, sem markup e sem classe CSS de nenhum tema específico. É quem
+consome esse JSON — hoje só `integrations/waybar/gastos-waybar.sh` — que
+decide como desenhar. `gastos waybar` ainda existe como alias depreciado
+(monta o mesmo JSON que antes, formatado para aquele tema específico de
+waybar), mantido só até toda instalação ter migrado para `status`; ver
+[decisoes.md](decisoes.md#12-núcleo-desacoplado-das-integrações-ambiente).
 
 ## Os módulos
 
@@ -129,7 +138,9 @@ com o mesmo arquivo, ou um que se sobrepõe, não duplica. Ver a docstring de
 | `POST /api/parcela` | comparação parcelar vs à vista (não grava nada) |
 | `POST /api/resgate` | resgate do investido; pode quitar um lançamento específico |
 | `GET /api/indicadores[?atualizar]` | CDI, Selic, IPCA |
-| `GET /api/wallpaper` | serve o wallpaper lido do `hyprpaper.conf` |
+| `GET /api/wallpaper[?arquivo=nome]` | serve o wallpaper efetivo (escolha manual, senão o do `hyprpaper.conf`), ou uma imagem específica da pasta de wallpapers |
+| `GET /api/wallpapers` | lista as imagens disponíveis e qual está escolhida |
+| `POST /api/wallpaper` | define `{arquivo}` como escolha manual; `{arquivo:""}` volta ao automático |
 
 As rotas de escrita devolvem o estado inteiro junto com o resultado, então o
 painel não precisa de uma segunda ida ao servidor para se atualizar.

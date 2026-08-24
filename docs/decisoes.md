@@ -195,4 +195,45 @@ estética imposta ao ambiente errado.
 
 **Correção.** O padrão passou a ser não instalar regra nenhuma: o painel é uma
 janela comum. Quem quiser o comportamento antigo roda
-`GASTOS_JANELA=flutuante ./scripts/instalar.sh`.
+`GASTOS_JANELA=flutuante ./integrations/waybar/instalar.sh`.
+
+---
+
+## 12. Núcleo desacoplado das integrações ambiente
+
+**Contexto.** `cmd_waybar` (em `cli.py`) montava o JSON já formatado para um
+tema específico de Waybar — glifo Nerd Font, markup Pango, `class` que só
+aquela CSS entendia. Era a única superfície com lógica de apresentação
+dentro do núcleo, contradizendo a premissa de que "as superfícies não têm
+lógica própria" (ver [arquitetura.md](arquitetura.md)). Isso também
+significava que o projeto só fazia sentido em Hyprland + Waybar: não havia
+como usar o CLI/painel em outro ambiente (outro SO, outra barra de status,
+sem barra nenhuma) sem herdar esse acoplamento.
+
+**Decisão.** `gastos status --json` passou a expor o estado do mês de forma
+neutra (números e um `estado` semântico). A tradução para o contrato de uma
+barra específica saiu do núcleo e foi para o script de integração —
+`integrations/waybar/gastos-waybar.sh` consome `status --json` e faz o
+mapeamento sozinho. `cmd_waybar` virou um alias fino e depreciado, mantido
+só até a cópia já instalada em `~/.config/waybar` ser atualizada.
+
+Na mesma linha, `scripts/instalar.sh` deixou de instalar só o comando `gastos`
+e registrar uma entrada de menu Linux (`.desktop`) — universal, qualquer
+ambiente gráfico. Tudo que é específico de Waybar/Hyprland (módulos, atalho,
+regra de janela) saiu para `integrations/waybar/instalar.sh`, um instalador
+próprio e opcional. Um rascunho de instalador Windows
+(`scripts/instalar.ps1`) foi escrito espelhando a mesma estrutura, mas ainda
+não foi testado numa máquina Windows de verdade.
+
+**Por quê.** O pacote Python (`money`, `ciclo`, `parser`, `db`,
+`indicadores`, `ods_*`, `csv_import`, `server.py`, `cli.py`) já era stdlib
+puro sem chamada nenhuma específica de SO — o acoplamento real estava
+concentrado nos scripts de instalação e nesse único comando. Separar deixa
+claro o que é núcleo (roda em qualquer lugar com Python 3.11+) e o que é
+integração (opcional, um adaptador por ambiente).
+
+**Consequência.** Adicionar suporte a outro ambiente (GNOME, KDE, bandeja do
+Windows, outra barra de status) passa a ser escrever um novo adaptador em
+`integrations/<nome>/` que consome `gastos status --json` — sem tocar no
+núcleo. Ver a seção "Portabilidade" no [README](../README.md) para o
+convite a quem quiser implementar ou testar um desses ambientes.

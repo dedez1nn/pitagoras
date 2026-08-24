@@ -1,21 +1,33 @@
 # Integração com o desktop
 
-O que `scripts/instalar.sh` altera fora do repositório, e como desfazer.
+O que os instaladores alteram fora do repositório, e como desfazer. Dividido
+em dois: `scripts/instalar.sh` é o núcleo, universal em qualquer Linux;
+`integrations/waybar/instalar.sh` é a integração opcional com Waybar e
+Hyprland, e é o assunto principal deste documento — o equivalente Windows
+está em [instalar.ps1](../scripts/instalar.ps1) (ainda não testado).
 
-## Arquivos criados
+## Núcleo (`scripts/instalar.sh`)
 
 | Caminho | O quê |
 |---|---|
 | `~/.local/bin/gastos` | wrapper que aponta para este repositório |
+| `~/.local/share/applications/gastos.desktop` | entrada "Pitágoras" no menu de aplicativos (qualquer ambiente gráfico Linux) |
+| `~/.local/share/gastos/gastos.db` | o banco |
+| `~/.local/share/gastos/oculto` | flag: existe ⇒ saldo oculto na barra/CLI |
+
+## Integração Waybar (`integrations/waybar/instalar.sh`)
+
+### Arquivos criados
+
+| Caminho | O quê |
+|---|---|
 | `~/.config/waybar/gastos-waybar.sh` | módulo da barra |
 | `~/.config/waybar/gastos-add.sh` | lançamento rápido via rofi |
-| `~/.config/waybar/gastos-painel.sh` | sobe o servidor e abre o painel |
+| `~/.config/waybar/gastos-painel.sh` | sobe o servidor e abre o painel (cópia do mesmo script que o núcleo usa) |
 | `~/.config/waybar/gastos-olho.sh` | botão que oculta/mostra o saldo na barra |
 | `~/.config/waybar/gastos-pitagoras.png` | ícone desse botão |
-| `~/.local/share/gastos/gastos.db` | o banco |
-| `~/.local/share/gastos/oculto` | flag: existe ⇒ saldo oculto na barra |
 
-## Arquivos alterados
+### Arquivos alterados
 
 Todos ganham backup com timestamp antes da primeira alteração
 (`<arquivo>.bak-AAAAMMDD-HHMMSS`).
@@ -27,11 +39,14 @@ Todos ganham backup com timestamp antes da primeira alteração
 | `~/.config/waybar/style/[Extra] Liquid Glass.css` | `#custom-gastos` com as classes de estado, `#custom-gastos.oculto` (borrão) e `#gastos-olho` |
 | `~/.config/hypr/configs/Keybinds.conf` | `bindd = $mainMod, X, lançar gasto, …` |
 
-O instalador é idempotente: rodar de novo não duplica nada.
+Este instalador é idempotente: rodar de novo não duplica nada. Ele checa
+antes se `gastos` já está instalado (roda `scripts/instalar.sh` primeiro) e
+avisa, sem travar, se `~/.config/waybar` não existir.
 
-`scripts/validar-waybar.py` confere que `config` e `UserModules` continuam
-parseáveis depois das edições (a waybar aceita JSONC, que o `json` da stdlib
-recusa, então o validador tira comentários e vírgulas finais antes de parsear).
+`integrations/waybar/validar-waybar.py` confere que `config` e `UserModules`
+continuam parseáveis depois das edições (a waybar aceita JSONC, que o `json`
+da stdlib recusa, então o validador tira comentários e vírgulas finais antes
+de parsear).
 
 ## O módulo da barra
 
@@ -67,9 +82,10 @@ O clique chama `gastos oculto --toggle`, que cria ou apaga
 `~/.local/share/gastos/oculto` (via `DATA_DIR`, então respeita
 `XDG_DATA_HOME` como o resto do banco), e então sinaliza a barra (`RTMIN+6`,
 o mesmo sinal do módulo principal) para redesenhar os dois na hora. Com o
-flag presente, `gastos waybar` devolve `"text": "󰄨 ••••"` e
-`"class": "oculto"` — a classe sobrepõe good/warn/crit de propósito, senão a
-cor do estado ainda entregaria "deu ruim" com o número escondido.
+flag presente, `gastos status --json` devolve `"estado": "oculto"` e
+`gastos-waybar.sh` traduz isso para `"text": "󰄨 ••••"` e `"class": "oculto"`
+— a classe sobrepõe good/warn/crit de propósito, senão a cor do estado ainda
+entregaria "deu ruim" com o número escondido.
 
 O GTK (waybar) não tem `filter: blur()` para texto, então o borrão cinza é
 feito com `color: transparent` + `text-shadow` desfocado em
@@ -80,16 +96,16 @@ dinâmico), então o ícone do Pitágoras fica sempre igual — quem muda é só
 tooltip.
 
 **Existiu uma versão anterior** desse botão como módulo `custom/gastos-olho`
-(glifo de olho 󰈈/󰈉 em vez do ícone). `scripts/instalar.sh` detecta esses
-resquícios (bloco no `UserModules`, entrada no `modules-right`, regras
-`#custom-gastos-olho*` no CSS) e migra sozinho na próxima vez que rodar —
-não precisa desinstalar a mão.
+(glifo de olho 󰈈/󰈉 em vez do ícone). `integrations/waybar/instalar.sh`
+detecta esses resquícios (bloco no `UserModules`, entrada no
+`modules-right`, regras `#custom-gastos-olho*` no CSS) e migra sozinho na
+próxima vez que rodar — não precisa desinstalar a mão.
 
 ## Três armadilhas encontradas
 
 **A waybar não herda o PATH do shell.** Ela sobe junto com a sessão, sem
 `~/.local/bin` no PATH, então a primeira versão dos scripts mostrava `󰄨 —` na
-barra. Os três scripts resolvem o binário por caminho absoluto
+barra. Todos os scripts resolvem o binário por caminho absoluto
 (`$HOME/.local/bin/gastos`), caindo para o PATH como segunda opção.
 
 **O Chromium ignora o `--class` no modo `--app`.** Sob Wayland ele deriva o
@@ -107,16 +123,18 @@ calado.
 
 **`Super+G` e `Super+Shift+G` já estavam ocupados** no tema (toggle group e
 game mode). O atalho instalado é `Super+X`; para escolher outro,
-`GASTOS_TECLA=V ./scripts/instalar.sh`.
+`GASTOS_TECLA=V ./integrations/waybar/instalar.sh`.
 
 ## Opções do instalador
+
+Do `integrations/waybar/instalar.sh`:
 
 | Variável | Padrão | Efeito |
 |---|---|---|
 | `GASTOS_TECLA` | `X` | tecla do atalho, combinada com `$mainMod` |
 | `GASTOS_JANELA` | `tiled` | `flutuante` instala a `windowrule` de janela centrada |
 
-Do lado dos scripts:
+Do lado dos scripts (independem de qual instalador os colocou no lugar):
 
 | Variável | Padrão | Efeito |
 |---|---|---|
@@ -127,6 +145,8 @@ Do lado dos scripts:
 
 ## Como reverter
 
+Waybar/Hyprland (o que `integrations/waybar/instalar.sh` alterou):
+
 ```bash
 # 1. restaurar os configs (use o timestamp do backup que interessa)
 cd ~/.config/waybar
@@ -136,10 +156,20 @@ cp "style/[Extra] Liquid Glass.css.bak-AAAAMMDD-HHMMSS" "style/[Extra] Liquid Gl
 cp ~/.config/hypr/configs/Keybinds.conf.bak-AAAAMMDD-HHMMSS ~/.config/hypr/configs/Keybinds.conf
 
 # 2. remover o que foi instalado
-rm -f ~/.local/bin/gastos ~/.config/waybar/gastos-*.sh ~/.local/share/gastos/oculto
+rm -f ~/.config/waybar/gastos-*.sh ~/.config/waybar/gastos-pitagoras.png
 
 # 3. recarregar
 pkill -SIGUSR2 waybar && hyprctl reload
+```
+
+Núcleo (o que `scripts/instalar.sh` alterou — só faz sentido se você também
+não quiser mais o comando/menu, não é preciso pra desfazer só a parte da
+Waybar):
+
+```bash
+rm -f ~/.local/bin/gastos ~/.local/share/applications/gastos.desktop \
+      ~/.local/share/gastos/oculto
+update-desktop-database ~/.local/share/applications 2>/dev/null || true
 ```
 
 O banco em `~/.local/share/gastos/` sobrevive à remoção. Para levar os dados

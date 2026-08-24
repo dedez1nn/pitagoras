@@ -8,6 +8,6 @@ depois.
 | [arquitetura.md](arquitetura.md) | camadas, fluxo de dados, como as peças se ligam |
 | [decisoes.md](decisoes.md) | as escolhas estruturais e as que foram revertidas |
 | [migracao.md](migracao.md) | da planilha para o banco: reconciliação, armadilhas, o que saiu do diretório |
-| [desktop.md](desktop.md) | o que foi alterado na waybar e no Hyprland, e como reverter |
+| [desktop.md](desktop.md) | o que o instalador (núcleo e integração Waybar) altera fora do repositório, e como reverter |
 
 Para instalar e usar, veja o [README na raiz](../README.md).
