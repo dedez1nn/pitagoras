@@ -10,8 +10,8 @@ está em [instalar.ps1](../scripts/instalar.ps1) (ainda não testado).
 
 | Caminho | O quê |
 |---|---|
-| `~/.local/bin/gastos` | wrapper que aponta para este repositório |
-| `~/.local/share/applications/gastos.desktop` | entrada "Pitágoras" no menu de aplicativos (qualquer ambiente gráfico Linux) |
+| `~/.local/bin/pitagoras` | wrapper que aponta para este repositório |
+| `~/.local/share/applications/pitagoras.desktop` | entrada "Pitágoras" no menu de aplicativos (qualquer ambiente gráfico Linux) |
 | `~/.local/share/gastos/gastos.db` | o banco |
 | `~/.local/share/gastos/oculto` | flag: existe ⇒ saldo oculto na barra/CLI |
 
@@ -40,7 +40,7 @@ Todos ganham backup com timestamp antes da primeira alteração
 | `~/.config/hypr/configs/Keybinds.conf` | `bindd = $mainMod, X, lançar gasto, …` |
 
 Este instalador é idempotente: rodar de novo não duplica nada. Ele checa
-antes se `gastos` já está instalado (roda `scripts/instalar.sh` primeiro) e
+antes se `pitagoras` já está instalado (roda `scripts/instalar.sh` primeiro) e
 avisa, sem travar, se `~/.config/waybar` não existir.
 
 `integrations/waybar/validar-waybar.py` confere que `config` e `UserModules`
@@ -78,11 +78,11 @@ exec      gastos-olho.sh              on-click  gastos-olho.sh --toggle
 size      18px                        tooltip   mostrar saldo / ocultar saldo
 ```
 
-O clique chama `gastos oculto --toggle`, que cria ou apaga
+O clique chama `pitagoras oculto --toggle`, que cria ou apaga
 `~/.local/share/gastos/oculto` (via `DATA_DIR`, então respeita
 `XDG_DATA_HOME` como o resto do banco), e então sinaliza a barra (`RTMIN+6`,
 o mesmo sinal do módulo principal) para redesenhar os dois na hora. Com o
-flag presente, `gastos status --json` devolve `"estado": "oculto"` e
+flag presente, `pitagoras status --json` devolve `"estado": "oculto"` e
 `gastos-waybar.sh` traduz isso para `"text": "󰄨 ••••"` e `"class": "oculto"`
 — a classe sobrepõe good/warn/crit de propósito, senão a cor do estado ainda
 entregaria "deu ruim" com o número escondido.
@@ -106,7 +106,7 @@ próxima vez que rodar — não precisa desinstalar a mão.
 **A waybar não herda o PATH do shell.** Ela sobe junto com a sessão, sem
 `~/.local/bin` no PATH, então a primeira versão dos scripts mostrava `󰄨 —` na
 barra. Todos os scripts resolvem o binário por caminho absoluto
-(`$HOME/.local/bin/gastos`), caindo para o PATH como segunda opção.
+(`$HOME/.local/bin/pitagoras`), caindo para o PATH como segunda opção.
 
 **O Chromium ignora o `--class` no modo `--app`.** Sob Wayland ele deriva o
 `app_id` do host da URL — a janela nasce como `brave-127.0.0.1__-Default`.
@@ -140,7 +140,7 @@ Do lado dos scripts (independem de qual instalador os colocou no lugar):
 |---|---|---|
 | `GASTOS_DB` | `~/.local/share/gastos/gastos.db` | caminho do banco |
 | `GASTOS_PORTA` | `8777` | porta do painel |
-| `GASTOS_BIN` | `~/.local/bin/gastos` | binário usado pelos scripts |
+| `GASTOS_BIN` | `~/.local/bin/pitagoras` | binário usado pelos scripts |
 | `GASTOS_SINAL_WAYBAR` | `6` | sinal RTMIN de atualização |
 
 ## Como reverter
@@ -167,13 +167,13 @@ não quiser mais o comando/menu, não é preciso pra desfazer só a parte da
 Waybar):
 
 ```bash
-rm -f ~/.local/bin/gastos ~/.local/share/applications/gastos.desktop \
+rm -f ~/.local/bin/pitagoras ~/.local/share/applications/pitagoras.desktop \
       ~/.local/share/gastos/oculto
 update-desktop-database ~/.local/share/applications 2>/dev/null || true
 ```
 
 O banco em `~/.local/share/gastos/` sobrevive à remoção. Para levar os dados
-embora antes, `gastos exportar planilha-nova.ods`.
+embora antes, `pitagoras exportar planilha-nova.ods`.
 
 ## Observação sobre o tema
 

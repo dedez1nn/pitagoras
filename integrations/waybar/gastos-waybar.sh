@@ -15,8 +15,8 @@
 # Falha silenciosa com um texto neutro — um erro aqui não pode derrubar a barra.
 set -uo pipefail
 
-GASTOS_BIN="${GASTOS_BIN:-$HOME/.local/bin/gastos}"
-[ -x "$GASTOS_BIN" ] || GASTOS_BIN="$(command -v gastos 2>/dev/null || true)"
+GASTOS_BIN="${GASTOS_BIN:-$HOME/.local/bin/pitagoras}"
+[ -x "$GASTOS_BIN" ] || GASTOS_BIN="$(command -v pitagoras 2>/dev/null || true)"
 
 if [ -n "$GASTOS_BIN" ] && [ -x "$GASTOS_BIN" ]; then
     saida=$("$GASTOS_BIN" status --json 2>/dev/null) || saida=''
@@ -25,7 +25,7 @@ else
 fi
 
 if [ -z "$saida" ]; then
-    printf '{"text":"󰄨 —","tooltip":"gastos indisponível","class":"vazio"}\n'
+    printf '{"text":"󰄨 —","tooltip":"pitagoras indisponível","class":"vazio"}\n'
     exit 0
 fi
 
@@ -42,7 +42,7 @@ def fmt(cents, simbolo=True):
 try:
     st = json.load(sys.stdin)
 except Exception:
-    print('{\"text\":\"󰄨 —\",\"tooltip\":\"gastos indisponível\",\"class\":\"vazio\"}')
+    print('{\"text\":\"󰄨 —\",\"tooltip\":\"pitagoras indisponível\",\"class\":\"vazio\"}')
     sys.exit(0)
 
 if st.get('oculto'):

@@ -14,13 +14,13 @@ function Avisar($msg) {
     [System.Windows.Forms.MessageBox]::Show($msg, 'Pitágoras', 'OK', 'Error') | Out-Null
 }
 
-$GastosBin = Join-Path $env:LOCALAPPDATA 'gastos\bin\gastos.cmd'
+$GastosBin = Join-Path $env:LOCALAPPDATA 'pitagoras\bin\pitagoras.cmd'
 if (-not (Test-Path $GastosBin)) {
-    $cmd = Get-Command gastos -ErrorAction SilentlyContinue
+    $cmd = Get-Command pitagoras -ErrorAction SilentlyContinue
     $GastosBin = if ($cmd) { $cmd.Source } else { $null }
 }
 if (-not $GastosBin) {
-    Avisar 'gastos nao encontrado. Rode scripts\instalar.ps1 no repositorio.'
+    Avisar 'pitagoras nao encontrado. Rode scripts\instalar.ps1 no repositorio.'
     exit 1
 }
 

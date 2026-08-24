@@ -1,12 +1,12 @@
 # <img src="scripts/gastos-pitagoras.png" width="28" align="middle"> Pitágoras
 
-Gerenciador de gastos organizado por **mês de fatura** — comando `gastos` na
-CLI, painel web local, e integração opcional com Waybar/Hyprland pra quem usa
-esse ambiente.
+Gerenciador de gastos organizado por **mês de fatura** — comando `pitagoras`
+na CLI, painel web local, e integração opcional com Waybar/Hyprland pra quem
+usa esse ambiente.
 
 Substitui a `planilha.ods` mantendo o export para ODS: o SQLite é a fonte de
-verdade, e `gastos exportar` regenera uma planilha viva (com fórmulas) para
-abrir no LibreOffice.
+verdade, e `pitagoras exportar` regenera uma planilha viva (com fórmulas)
+para abrir no LibreOffice.
 
 ## A ideia central
 
@@ -22,9 +22,9 @@ Sem dependências além do Python 3.11+ — o pacote é stdlib puro.
 **Linux, qualquer distribuição/ambiente gráfico:**
 
 ```bash
-./scripts/instalar.sh          # comando `gastos` + entrada "Pitágoras" no menu
-gastos importar planilha.ods   # migra o histórico
-gastos painel                  # abre o painel web
+./scripts/instalar.sh             # comando `pitagoras` + entrada "Pitágoras" no menu
+pitagoras importar planilha.ods   # migra o histórico
+pitagoras painel                  # abre o painel web
 ```
 
 Usa Waybar? Depois do passo acima, rode também a integração opcional:
@@ -43,8 +43,8 @@ arquivo de config que alteram.
 .\scripts\instalar.ps1
 ```
 
-Cria o comando `gastos` e um atalho "Pitágoras" no Menu Iniciar. Ver o aviso
-em [Portabilidade](#portabilidade) antes de depender disso.
+Cria o comando `pitagoras` e um atalho "Pitágoras" no Menu Iniciar. Ver o
+aviso em [Portabilidade](#portabilidade) antes de depender disso.
 
 ## Portabilidade
 
@@ -81,15 +81,15 @@ multiplataforma, mas só foi testado em Linux (CachyOS + Hyprland + Waybar).
 
 Meu ambiente é: <SO / distro / ambiente gráfico>.
 
-1. Rode a CLI (`gastos status`, `gastos add`, `gastos painel`) e confirme
-   se funciona como está, ou levante o que quebra.
+1. Rode a CLI (`pitagoras status`, `pitagoras add`, `pitagoras painel`) e
+   confirme se funciona como está, ou levante o que quebra.
 2. Se for Windows: teste scripts/instalar.ps1, scripts/gastos-painel.ps1 e
    scripts/gastos.cmd — eles nunca rodaram numa máquina Windows de verdade.
    Se for Linux com outro DE: confirme se scripts/instalar.sh registra
    "Pitágoras" corretamente no menu de aplicativos.
 3. Para qualquer coisa que faltar (um adaptador de bandeja do sistema, uma
    integração com outro DE, etc.), siga o padrão em integrations/waybar/ —
-   um adaptador que só consome `gastos status --json` e traduz para o
+   um adaptador que só consome `pitagoras status --json` e traduz para o
    contrato daquele ambiente, sem tocar no núcleo.
 4. Monte um plano etapa por etapa antes de implementar, com um jeito de eu
    verificar cada etapa. Não presuma que o meu ambiente é igual ao do autor.
@@ -104,7 +104,7 @@ pra entender por que o núcleo e as integrações ambiente foram separados.
 | Onde | Ambiente | O quê |
 |---|---|---|
 | **CLI** | qualquer um | tudo, inclusive o que as outras superfícies chamam por baixo |
-| **Painel** (`gastos painel`, ou clicando em "Pitágoras" no menu) | qualquer um | histórico, gráficos, edição — janela dedicada do navegador |
+| **Painel** (`pitagoras painel`, ou clicando em "Pitágoras" no menu) | qualquer um | histórico, gráficos, edição — janela dedicada do navegador |
 | **Waybar** | Linux + Waybar (opcional) | pílula com o total do mês, colorida por estado; clique abre o painel, direito lança |
 | **Rofi** (`Super+X`) | Linux + Hyprland (opcional) | lançamento em uma linha: `ifood 40,69 lazer` |
 
@@ -115,27 +115,27 @@ widget: `GASTOS_JANELA=flutuante ./integrations/waybar/instalar.sh`.
 ## Comandos
 
 ```bash
-gastos add ifood 40,69 lazer      # a ordem dos campos é livre
-gastos add padaria avila 18,75    # categoria inferida do histórico
-gastos add jogo gog 67,22 jogos +2,35   # "+" marca IOF
-gastos add cantina 26 educacao 12/08    # data explícita, ou "ontem"
+pitagoras add ifood 40,69 lazer      # a ordem dos campos é livre
+pitagoras add padaria avila 18,75    # categoria inferida do histórico
+pitagoras add jogo gog 67,22 jogos +2,35   # "+" marca IOF
+pitagoras add cantina 26 educacao 12/08    # data explícita, ou "ontem"
 
-gastos resumo                     # orçamento do mês por categoria
-gastos status                     # estado resumido do mês (usado por integrações ambiente)
-gastos lancamentos --categoria lazer
-gastos rm 42
+pitagoras resumo                     # orçamento do mês por categoria
+pitagoras status                     # estado resumido do mês (usado por integrações ambiente)
+pitagoras lancamentos --categoria lazer
+pitagoras rm 42
 
-gastos mes novo Set-26            # herda orçamento e lança as assinaturas
-gastos mes recebimento 1500
-gastos assinaturas listar
+pitagoras mes novo Set-26            # herda orçamento e lança as assinaturas
+pitagoras mes recebimento 1500
+pitagoras assinaturas listar
 
-gastos parcela 5828,57 11x529,87       # compara parcelar vs pagar à vista
-gastos parcelamento registrar tv 320 10   # decidiu: materializa as 10 parcelas de 320
-gastos indicadores                # CDI, Selic e IPCA do Banco Central
+pitagoras parcela 5828,57 11x529,87       # compara parcelar vs pagar à vista
+pitagoras parcelamento registrar tv 320 10   # decidiu: materializa as 10 parcelas de 320
+pitagoras indicadores                # CDI, Selic e IPCA do Banco Central
 
-gastos importar extrato.csv       # extrato do Inter ou do Nubank, sem flag
-gastos exportar planilha-nova.ods
-gastos painel
+pitagoras importar extrato.csv       # extrato do Inter ou do Nubank, sem flag
+pitagoras exportar planilha-nova.ods
+pitagoras painel
 ```
 
 ## Arquitetura
@@ -206,4 +206,4 @@ git: dados financeiros reais ficam fora do versionamento, no banco em
 `~/.local/share/gastos/`.
 
 Esse banco é a fonte de verdade e **não** está no repositório — inclua-o no seu
-backup, ou gere uma cópia legível com `gastos exportar planilha-nova.ods`.
+backup, ou gere uma cópia legível com `pitagoras exportar planilha-nova.ods`.

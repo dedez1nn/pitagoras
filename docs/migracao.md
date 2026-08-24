@@ -64,7 +64,7 @@ A importação faz as duas coisas:
 - mantém o lançamento agregado, para o total do mês fechar;
 - cadastra cada serviço na tabela `assinatura`.
 
-A partir daí, `gastos mes novo` materializa cada assinatura como lançamento
+A partir daí, `pitagoras mes novo` materializa cada assinatura como lançamento
 próprio, com o IOF de cada uma. A granularidade melhora sem quebrar a
 reconciliação do mês antigo.
 
@@ -109,5 +109,5 @@ git show <commit>~1:t.py > t.py               # traz o arquivo de volta
 | `venv/`, `calc_investimentos/venv/` | 38 MB de venvs; o projeto não tem dependências |
 
 `planilha.ods` **foi mantida**: é a fonte da migração e o fixture do teste de
-reconciliação. Ela nunca é sobrescrita — `gastos exportar` escreve num arquivo
+reconciliação. Ela nunca é sobrescrita — `pitagoras exportar` escreve num arquivo
 novo, sob demanda.

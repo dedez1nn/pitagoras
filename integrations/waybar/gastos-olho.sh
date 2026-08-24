@@ -10,8 +10,8 @@ set -uo pipefail
 
 # A waybar/Hyprland não herdam o PATH do shell interativo; resolve por caminho
 # absoluto, caindo para o PATH se o binário estiver instalado em outro lugar.
-GASTOS_BIN="${GASTOS_BIN:-$HOME/.local/bin/gastos}"
-[ -x "$GASTOS_BIN" ] || GASTOS_BIN="$(command -v gastos 2>/dev/null || true)"
+GASTOS_BIN="${GASTOS_BIN:-$HOME/.local/bin/pitagoras}"
+[ -x "$GASTOS_BIN" ] || GASTOS_BIN="$(command -v pitagoras 2>/dev/null || true)"
 
 ICONE="$HOME/.config/waybar/gastos-pitagoras.png"
 SINAL=${GASTOS_SINAL_WAYBAR:-6}

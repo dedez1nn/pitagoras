@@ -2,7 +2,7 @@
 # Integração opcional: módulo na waybar, lançamento rápido via rofi, atalho
 # no Hyprland. Específico deste ambiente — Waybar + Hyprland — e não faz
 # sentido em outro. Rode scripts/instalar.sh primeiro; ele instala o
-# comando `gastos` em si, que esta integração só chama por baixo.
+# comando `pitagoras` em si, que esta integração só chama por baixo.
 #
 # Idempotente — rodar de novo não duplica nada. Todo arquivo de config tocado
 # ganha um backup com timestamp antes da primeira alteração.
@@ -23,8 +23,8 @@ JANELA="${GASTOS_JANELA:-tiled}"
 
 info() { printf '  %s\n' "$*"; }
 
-if [ ! -x "$HOME/.local/bin/gastos" ] && ! command -v gastos >/dev/null 2>&1; then
-    echo "aviso: comando \`gastos\` não encontrado — rode scripts/instalar.sh antes desta integração." >&2
+if [ ! -x "$HOME/.local/bin/pitagoras" ] && ! command -v pitagoras >/dev/null 2>&1; then
+    echo "aviso: comando \`pitagoras\` não encontrado — rode scripts/instalar.sh antes desta integração." >&2
 fi
 
 if [ ! -d "$WAYBAR" ]; then

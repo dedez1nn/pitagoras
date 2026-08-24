@@ -6,7 +6,7 @@ requires-python = ">=3.11"
 dependencies = []  # stdlib apenas: a waybar e o rofi rodam sem venv
 
 [project.scripts]
-gastos = "gastos.cli:main"
+pitagoras = "gastos.cli:main"
 
 [build-system]
 requires = ["hatchling"]

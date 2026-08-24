@@ -10,10 +10,10 @@ set -uo pipefail
 # Lançadores de menu e barras de status não herdam o PATH do shell
 # interativo; resolve por caminho absoluto, caindo para o PATH se o binário
 # estiver instalado em outro lugar.
-GASTOS_BIN="${GASTOS_BIN:-$HOME/.local/bin/gastos}"
-[ -x "$GASTOS_BIN" ] || GASTOS_BIN="$(command -v gastos 2>/dev/null || true)"
+GASTOS_BIN="${GASTOS_BIN:-$HOME/.local/bin/pitagoras}"
+[ -x "$GASTOS_BIN" ] || GASTOS_BIN="$(command -v pitagoras 2>/dev/null || true)"
 if [ ! -x "$GASTOS_BIN" ]; then
-    notify-send -a gastos -u critical "gastos não encontrado" \
+    notify-send -a pitagoras -u critical "pitagoras não encontrado" \
         "rode scripts/instalar.sh no repositório" 2>/dev/null || true
     exit 1
 fi
@@ -21,7 +21,7 @@ fi
 PORTA=${GASTOS_PORTA:-8777}
 URL="http://127.0.0.1:$PORTA"
 
-aviso() { notify-send -a gastos -u critical -i dialog-error "painel" "$1" 2>/dev/null || true; }
+aviso() { notify-send -a pitagoras -u critical -i dialog-error "painel" "$1" 2>/dev/null || true; }
 
 if ! curl -sf -o /dev/null --max-time 1 "$URL"; then
     setsid "$GASTOS_BIN" painel --porta "$PORTA" --sem-navegador >/dev/null 2>&1 &

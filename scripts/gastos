@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Wrapper do comando `gastos`, apontando para o repositório.
+# Wrapper do comando `pitagoras`, apontando para o repositório.
 # O pacote não tem dependências, então roda com o Python do sistema — sem
 # venv para ativar, o que importa porque a waybar chama isso a cada ciclo.
 #
 # GASTOS_RAIZ é preenchido por scripts/instalar.sh (via sed) na cópia que
-# vai para ~/.local/bin/gastos — cada instalação aponta pro clone de onde
+# vai para ~/.local/bin/pitagoras — cada instalação aponta pro clone de onde
 # rodou o instalador. Rodar este arquivo direto da fonte, sem instalar,
 # exige a variável explícita.
 GASTOS_RAIZ="${GASTOS_RAIZ:-}"

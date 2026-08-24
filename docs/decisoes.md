@@ -10,7 +10,7 @@ que foram revertidas depois de testadas.
 **Contexto.** A opção era manter o `.ods` como fonte e ler/escrever nele, ou
 migrar e gerar a planilha sob demanda.
 
-**Decisão.** O banco é a verdade; `gastos exportar` regenera o `.ods`.
+**Decisão.** O banco é a verdade; `pitagoras exportar` regenera o `.ods`.
 
 **Por quê.** O arquivo travava quando aberto (havia um `.~lock` no diretório no
 início do trabalho), as fórmulas quebravam ao inserir linhas, e não havia como
@@ -154,7 +154,7 @@ texto original, sem precisar gerar uma string mascarada.
 
 **Por quê.** GTK CSS aceita `text-shadow` mesmo sem suportar filtros de
 verdade, e o efeito visual (borrão cinza) é o que pedia o uso: bater o olho
-na barra sem que o valor fique legível de relance. `gastos waybar` também
+na barra sem que o valor fique legível de relance. `pitagoras waybar` também
 esconde o tooltip inteiro nesse estado — sem isso o detalhe por categoria
 continuaria vazando no hover mesmo com o texto principal escondido.
 
@@ -210,14 +210,14 @@ significava que o projeto só fazia sentido em Hyprland + Waybar: não havia
 como usar o CLI/painel em outro ambiente (outro SO, outra barra de status,
 sem barra nenhuma) sem herdar esse acoplamento.
 
-**Decisão.** `gastos status --json` passou a expor o estado do mês de forma
+**Decisão.** `pitagoras status --json` passou a expor o estado do mês de forma
 neutra (números e um `estado` semântico). A tradução para o contrato de uma
 barra específica saiu do núcleo e foi para o script de integração —
 `integrations/waybar/gastos-waybar.sh` consome `status --json` e faz o
 mapeamento sozinho. `cmd_waybar` virou um alias fino e depreciado, mantido
 só até a cópia já instalada em `~/.config/waybar` ser atualizada.
 
-Na mesma linha, `scripts/instalar.sh` deixou de instalar só o comando `gastos`
+Na mesma linha, `scripts/instalar.sh` deixou de instalar só o comando `pitagoras`
 e registrar uma entrada de menu Linux (`.desktop`) — universal, qualquer
 ambiente gráfico. Tudo que é específico de Waybar/Hyprland (módulos, atalho,
 regra de janela) saiu para `integrations/waybar/instalar.sh`, um instalador
@@ -234,6 +234,6 @@ integração (opcional, um adaptador por ambiente).
 
 **Consequência.** Adicionar suporte a outro ambiente (GNOME, KDE, bandeja do
 Windows, outra barra de status) passa a ser escrever um novo adaptador em
-`integrations/<nome>/` que consome `gastos status --json` — sem tocar no
+`integrations/<nome>/` que consome `pitagoras status --json` — sem tocar no
 núcleo. Ver a seção "Portabilidade" no [README](../README.md) para o
 convite a quem quiser implementar ou testar um desses ambientes.

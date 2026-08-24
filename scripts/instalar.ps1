@@ -1,4 +1,4 @@
-# Instala o comando `gastos` no Windows e registra "Pitágoras" no Menu
+# Instala o comando `pitagoras` no Windows e registra "Pitágoras" no Menu
 # Iniciar -- equivalente Windows de scripts/instalar.sh.
 #
 # NAO TESTADO em uma maquina Windows de verdade -- escrito a partir da
@@ -13,16 +13,16 @@
 $ErrorActionPreference = 'Stop'
 
 $Raiz = Split-Path -Parent $PSScriptRoot
-$BinDir = Join-Path $env:LOCALAPPDATA 'gastos\bin'
+$BinDir = Join-Path $env:LOCALAPPDATA 'pitagoras\bin'
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 
-Write-Host "instalando o comando gastos a partir de $Raiz"
+Write-Host "instalando o comando pitagoras a partir de $Raiz"
 
 # --------------------------------------------------------------- comando
 $Template = Get-Content (Join-Path $Raiz 'scripts\gastos.cmd') -Raw
 $Template = $Template.Replace('__GASTOS_RAIZ__', $Raiz)
-Set-Content -Path (Join-Path $BinDir 'gastos.cmd') -Value $Template -Encoding ASCII
-Write-Host "  comando: $BinDir\gastos.cmd"
+Set-Content -Path (Join-Path $BinDir 'pitagoras.cmd') -Value $Template -Encoding ASCII
+Write-Host "  comando: $BinDir\pitagoras.cmd"
 
 $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 if ($UserPath -notlike "*$BinDir*") {
@@ -42,7 +42,7 @@ $PainelScript = Join-Path $Raiz 'scripts\gastos-painel.ps1'
 # Save). Se falhar por qualquer motivo, o atalho ainda e criado, so sem
 # icone customizado -- preferi isso a travar a instalacao inteira por causa
 # de um detalhe cosmetico.
-$IconPath = Join-Path $BinDir 'gastos.ico'
+$IconPath = Join-Path $BinDir 'pitagoras.ico'
 try {
     Add-Type -AssemblyName System.Drawing
     $png = Join-Path $Raiz 'scripts\gastos-pitagoras.png'
@@ -68,5 +68,5 @@ $Shortcut.Save()
 Write-Host "  menu: $LnkPath"
 
 Write-Host ''
-Write-Host 'pronto. abra um terminal novo e confira com: gastos resumo'
+Write-Host 'pronto. abra um terminal novo e confira com: pitagoras resumo'
 Write-Host '"Pitágoras" ja aparece no Menu Iniciar'

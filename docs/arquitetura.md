@@ -8,7 +8,7 @@ fatura que o orçamento significa alguma coisa.
 
 Na planilha isso era trabalho manual: copiar a aba, renomear, apagar os
 lançamentos antigos, ajustar o texto do período e reescrever as referências
-cruzadas na aba Resumo. Aqui é `gastos mes novo Set-26`, que herda o
+cruzadas na aba Resumo. Aqui é `pitagoras mes novo Set-26`, que herda o
 orçamento do mês anterior e já lança as assinaturas recorrentes.
 
 ## Camadas
@@ -39,15 +39,16 @@ orçamento do mês anterior e já lança as assinaturas recorrentes.
 ```
 
 As superfícies não têm lógica de domínio própria: o rofi chama
-`gastos add --json`, o painel fala com `server.py` (que usa exatamente o
+`pitagoras add --json`, o painel fala com `server.py` (que usa exatamente o
 mesmo parser e as mesmas agregações que a CLI), e uma barra de status chama
-`gastos status --json`. Um comportamento corrigido num lugar vale em todas.
+`pitagoras status --json`. Um comportamento corrigido num lugar vale em
+todas.
 
-`gastos status --json` devolve o estado do mês de forma neutra — números e
-um `estado` semântico (`good`/`warn`/`crit`/`vazio`/`oculto`), sem glifo de
-fonte, sem markup e sem classe CSS de nenhum tema específico. É quem
+`pitagoras status --json` devolve o estado do mês de forma neutra — números
+e um `estado` semântico (`good`/`warn`/`crit`/`vazio`/`oculto`), sem glifo
+de fonte, sem markup e sem classe CSS de nenhum tema específico. É quem
 consome esse JSON — hoje só `integrations/waybar/gastos-waybar.sh` — que
-decide como desenhar. `gastos waybar` ainda existe como alias depreciado
+decide como desenhar. `pitagoras waybar` ainda existe como alias depreciado
 (monta o mesmo JSON que antes, formatado para aquele tema específico de
 waybar), mantido só até toda instalação ter migrado para `status`; ver
 [decisoes.md](decisoes.md#12-núcleo-desacoplado-das-integrações-ambiente).
@@ -95,7 +96,7 @@ categoria ──┬── orcamento ────── ciclo ──── lancam
   lança na hora todas as parcelas que já caberiam nos meses já existentes —
   inclusive fechados, se a compra for retroativa — para o total desses
   meses bater com a fatura de verdade; `lancar_parcelamentos()`, chamada de
-  `gastos mes novo` do mesmo jeito que `lancar_assinaturas()`, materializa
+  `pitagoras mes novo` do mesmo jeito que `lancar_assinaturas()`, materializa
   o resto uma parcela por mês novo e desativa o parcelamento sozinho
   quando a última sai. O progresso ("parcela 3 de 12") é sempre exibido como
   contagem simples de parcelas — é só rótulo de exibição; por baixo continua
@@ -114,7 +115,7 @@ zerada em vez de sumir do relatório.
 
 ## Importação de extrato bancário
 
-`gastos importar extrato.csv` detecta o banco pelo cabeçalho (não pela
+`pitagoras importar extrato.csv` detecta o banco pelo cabeçalho (não pela
 extensão), então o mesmo comando serve para Inter e Nubank sem flag. Nem todo
 movimento do extrato é gasto: pagamento de fatura já foi contado lançamento a
 lançamento na hora da compra, e entrada (Pix recebido, resgate) é o banco te
