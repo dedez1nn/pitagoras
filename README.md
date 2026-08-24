@@ -1,8 +1,13 @@
 # <img src="scripts/gastos-pitagoras.png" width="28" align="middle"> Pitágoras
 
+> "Se o dinheiro pode ser organizado em números, os números podem revelar a
+> estrutura dos seus hábitos."
+>
+> — Alguém desconhecido.
+
 Gerenciador de gastos organizado por **mês de fatura** — comando `pitagoras`
 na CLI, painel web local, e integração opcional com Waybar/Hyprland pra quem
-usa esse ambiente.
+usa esse ambiente. (O porquê do nome está no fim deste documento.)
 
 Substitui a `planilha.ods` mantendo o export para ODS: o SQLite é a fonte de
 verdade, e `pitagoras exportar` regenera uma planilha viva (com fórmulas)
@@ -207,3 +212,27 @@ git: dados financeiros reais ficam fora do versionamento, no banco em
 
 Esse banco é a fonte de verdade e **não** está no repositório — inclua-o no seu
 backup, ou gere uma cópia legível com `pitagoras exportar planilha-nova.ods`.
+
+---
+
+## Por que Pitágoras
+
+Os pitagóricos resumiam a visão de mundo deles numa frase: *pánta arithmós
+estí* — tudo é número. Não como figura de linguagem. Eles achavam mesmo que
+a estrutura escondida das coisas — a harmonia de uma corda vibrando, a
+órbita dos astros, o caráter de uma vida bem vivida — só aparecia quando
+reduzida a proporção, a número. Contar não era tarefa menor; era o método.
+
+Eles também praticavam algo bem mais concreto que cosmologia: os Versos
+Áureos mandam não deixar o sono fechar os olhos antes de repassar, três
+vezes, os atos do dia — o que foi feito, o que ficou por fazer, onde se
+falhou. Uma auditoria diária da própria conduta, feita de propósito, todo
+dia, sem exceção.
+
+Dinheiro já é número por natureza. Um extrato bancário é uma lista de
+decisões que você tomou, só que sem rótulo. O que este programa faz —
+separar por categoria, comparar contra um orçamento, pôr 186% ao lado de
+119% na mesma escala pra um saltar aos olhos do outro — não é sofisticação
+nenhuma; é o mesmo gesto pitagórico de sempre, aplicado a um material mais
+banal que o cosmos. A ferramenta não cria o hábito. É o número, olhado de
+frente, com regularidade, que revela o hábito que já estava lá.
