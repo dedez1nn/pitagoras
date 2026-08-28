@@ -245,6 +245,11 @@ class Handler(BaseHTTPRequestHandler):
                         return self._json({"ok": False, "erro": f"faltou informar: {falta}"}, 400)
                     nome, valor, cat = l.nome, l.valor_cents, l.categoria_id
                     quando, iof = l.data, l.iof_cents
+                    if not l.data_explicita and dados.get("mes"):
+                        alvo = db.obter_mes(con, dados["mes"])
+                        if alvo:
+                            inicio, fim = date.fromisoformat(alvo["inicio"]), date.fromisoformat(alvo["fim"])
+                            quando = min(max(quando, inicio), fim)
                 else:
                     try:
                         nome = str(dados["nome"]).strip()
@@ -260,7 +265,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": False, "erro": f"categoria desconhecida: {cat}"}, 400)
 
                 novo = db.inserir_lancamento(con, quando, nome, cat, valor, iof)
-                return self._json({"ok": True, "id": novo, "estado": _estado(con)})
+                m = db.mes_para_data(con, quando)
+                return self._json({"ok": True, "id": novo, "estado": _estado(con, m["rotulo"] if m else None)})
 
         if u.path == "/api/mes":
             with db.sessao() as con:

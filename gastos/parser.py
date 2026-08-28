@@ -35,6 +35,7 @@ class Lancamento:
     data: date
     iof_cents: int = 0
     inferida: bool = False   # categoria veio do histórico, não do texto
+    data_explicita: bool = False   # a data veio da linha, não do padrão "hoje"
 
     @property
     def completo(self) -> bool:
@@ -64,6 +65,7 @@ def parse_linha(
     iof_cents = 0
     categoria: str | None = None
     quando = hoje
+    data_explicita = False
     nome_partes: list[str] = []
 
     for tok in tokens:
@@ -93,6 +95,7 @@ def parse_linha(
 
         if chave in ALIAS_DATA:
             quando = hoje + timedelta(days=ALIAS_DATA[chave])
+            data_explicita = True
             continue
 
         m = _DATA_BR.match(tok)
@@ -103,6 +106,7 @@ def parse_linha(
                 ano += 2000
             try:
                 quando = date(ano, mes, dia)
+                data_explicita = True
                 continue
             except ValueError:
                 pass
@@ -117,7 +121,7 @@ def parse_linha(
         if palpite:
             categoria, inferida = palpite, True
 
-    return Lancamento(nome, valor_cents, categoria, quando, iof_cents, inferida)
+    return Lancamento(nome, valor_cents, categoria, quando, iof_cents, inferida, data_explicita)
 
 
 def mapa_categorias(categorias) -> dict[str, str]:

@@ -945,7 +945,7 @@ qa.addEventListener('keydown', async e=>{
   if(e.key!=='Enter') return;
   const linha=qa.value.trim(); if(!linha) return;
   const r=await fetch('/api/lancamento',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({linha})});
+    body:JSON.stringify({linha, mes:MES})});
   const j=await r.json();
   if(j.ok){ ESTADO=j.estado; MES=ESTADO.mes.rotulo; FILTRO=null; render(); fecharQA(); toast('lançado'); }
   else $('#qa-erro').textContent = j.erro || 'não deu para lançar';
