@@ -25,7 +25,7 @@ else
 fi
 
 if [ -z "$saida" ]; then
-    printf '{"text":"󰄨 —","tooltip":"pitagoras indisponível","class":"vazio"}\n'
+    printf '{"text":"—","tooltip":"pitagoras indisponível","class":"vazio"}\n'
     exit 0
 fi
 
@@ -42,19 +42,19 @@ def fmt(cents, simbolo=True):
 try:
     st = json.load(sys.stdin)
 except Exception:
-    print('{\"text\":\"󰄨 —\",\"tooltip\":\"pitagoras indisponível\",\"class\":\"vazio\"}')
+    print('{\"text\":\"—\",\"tooltip\":\"pitagoras indisponível\",\"class\":\"vazio\"}')
     sys.exit(0)
 
 if st.get('oculto'):
     print(json.dumps({
-        'text': '󰄨 ••••',
+        'text': '••••',
         'tooltip': 'saldo oculto · clique no olho para mostrar',
         'class': 'oculto',
     }, ensure_ascii=False))
     sys.exit(0)
 
 if st['estado'] == 'vazio':
-    print(json.dumps({'text': '󰄨 —', 'tooltip': 'nenhum mês cadastrado',
+    print(json.dumps({'text': '—', 'tooltip': 'nenhum mês cadastrado',
                       'class': 'vazio'}, ensure_ascii=False))
     sys.exit(0)
 
@@ -82,7 +82,7 @@ linhas.append('')
 linhas.append('clique: painel · direito: lançar · meio: atualizar')
 
 print(json.dumps({
-    'text': f\"󰄨 {fmt(st['total_cents'], simbolo=False)}\",
+    'text': f\"{fmt(st['total_cents'], simbolo=False)}\",
     'tooltip': '\n'.join(linhas),
     'class': st['estado'],
     'percentage': min(100, round(st['pct'])),

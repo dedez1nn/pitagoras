@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# Botão (ícone do Pitágoras) ao lado do módulo da waybar: alterna
+# Botão (ícone de olho) ao lado do módulo da waybar: alterna
 # esconder/mostrar o saldo.
+#
+# O ícone é gastos-olho.png (glifo de olho normal, nf-md-eye), não mais
+# gastos-pitagoras.png: com o custom/gastos também usando o ícone do
+# Pitágoras (veio depois desta integração), os dois lado a lado ficavam
+# com a mesma figura repetida. Continua estático de propósito — ver
+# decisões abaixo.
 #
 # Módulo de imagem (image#gastos-olho): sem argumento, imprime
 # "$caminho_do_icone\n$tooltip" — contrato do módulo image da waybar, que
@@ -13,7 +19,7 @@ set -uo pipefail
 GASTOS_BIN="${GASTOS_BIN:-$HOME/.local/bin/pitagoras}"
 [ -x "$GASTOS_BIN" ] || GASTOS_BIN="$(command -v pitagoras 2>/dev/null || true)"
 
-ICONE="$HOME/.config/waybar/gastos-pitagoras.png"
+ICONE="$HOME/.config/waybar/gastos-olho.png"
 SINAL=${GASTOS_SINAL_WAYBAR:-6}
 
 if [ "${1:-}" = "--toggle" ]; then

@@ -25,7 +25,7 @@ está em [instalar.ps1](../scripts/instalar.ps1) (ainda não testado).
 | `~/.config/waybar/gastos-add.sh` | lançamento rápido via rofi |
 | `~/.config/waybar/gastos-painel.sh` | sobe o servidor e abre o painel (cópia do mesmo script que o núcleo usa) |
 | `~/.config/waybar/gastos-olho.sh` | botão que oculta/mostra o saldo na barra |
-| `~/.config/waybar/gastos-pitagoras.png` | ícone desse botão |
+| `~/.config/waybar/gastos-olho.png` | ícone desse botão (glifo de olho, não o do Pitágoras) |
 
 ### Arquivos alterados
 
@@ -69,9 +69,12 @@ dentro do orçamento** — é justamente o caso que a planilha escondia.
 
 Um segundo módulo, `image#gastos-olho`, fica colado ao `custom/gastos` e
 alterna a visibilidade do saldo. É um módulo `image` (não `custom`): mostra
-de verdade o arquivo `gastos-pitagoras.png` em vez de um glifo de fonte, e
-por isso o contrato do `exec` também é diferente — texto puro, duas linhas
-(`$caminho_do_ícone\n$tooltip`), não o JSON que `custom/gastos` devolve:
+de verdade o arquivo `gastos-olho.png` (glifo de olho, nf-md-eye) em vez de
+uma fonte renderizada ao vivo, e por isso o contrato do `exec` também é
+diferente: texto puro, duas linhas (`$caminho_do_ícone\n$tooltip`), não o
+JSON que `custom/gastos` devolve. Não é o ícone do Pitágoras porque
+`custom/gastos` também passou a usar esse ícone depois, e os dois lado a
+lado ficariam com a mesma figura repetida:
 
 ```
 exec      gastos-olho.sh              on-click  gastos-olho.sh --toggle
@@ -83,8 +86,8 @@ O clique chama `pitagoras oculto --toggle`, que cria ou apaga
 `XDG_DATA_HOME` como o resto do banco), e então sinaliza a barra (`RTMIN+6`,
 o mesmo sinal do módulo principal) para redesenhar os dois na hora. Com o
 flag presente, `pitagoras status --json` devolve `"estado": "oculto"` e
-`gastos-waybar.sh` traduz isso para `"text": "󰄨 ••••"` e `"class": "oculto"`
-— a classe sobrepõe good/warn/crit de propósito, senão a cor do estado ainda
+`gastos-waybar.sh` traduz isso para `"text": "••••"` e `"class": "oculto"`.
+A classe sobrepõe good/warn/crit de propósito, senão a cor do estado ainda
 entregaria "deu ruim" com o número escondido.
 
 O GTK (waybar) não tem `filter: blur()` para texto, então o borrão cinza é

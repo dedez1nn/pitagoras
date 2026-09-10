@@ -57,8 +57,8 @@ done
 install -m 755 "$NUCLEO/scripts/gastos-painel.sh" "$WAYBAR/gastos-painel.sh"
 info "scripts: $WAYBAR/gastos-*.sh"
 
-install -m 644 "$NUCLEO/scripts/gastos-pitagoras.png" "$WAYBAR/gastos-pitagoras.png"
-info "ícone: $WAYBAR/gastos-pitagoras.png"
+install -m 644 "$AQUI/gastos-olho.png" "$WAYBAR/gastos-olho.png"
+info "ícone: $WAYBAR/gastos-olho.png"
 
 # --------------------------------------------- módulo em UserModules
 # custom/gastos-olho era a versão antiga (ícone de olho, módulo custom em
