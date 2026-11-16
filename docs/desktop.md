@@ -186,3 +186,92 @@ assim** antes desta instalação; nada aqui mexeu no arquivo. Fica registrado
 porque, se a waybar reclamar dele algum dia, a causa não é o módulo de gastos.
 Por isso o validador confere só `config` e `UserModules`, que são os arquivos
 que o instalador realmente altera.
+
+## Aura no Hyprland (`integrations/hyprland/instalar.sh`)
+
+A borda da janela ativa muda de cor conforme o estado do mês: âmbar em `warn`,
+vermelha em `crit`. Em `good`, `vazio` ou saldo oculto, volta à borda do tema.
+É o primeiro passo da proposta "Pitágoras Presença".
+
+| Caminho | O quê |
+|---|---|
+| `~/.config/hypr/scripts/gastos-aura.sh` | lê `pitagoras status --json` e aplica a cor |
+| `~/.config/systemd/user/pitagoras-aura.{service,timer}` | roda a cada 5 min |
+| `~/.local/share/gastos/aura` | último estado aplicado |
+| `~/.local/share/gastos/aura-borda-original` | borda do tema, guardada enquanto a aura está ativa |
+
+A troca usa `hyprctl eval` (Lua), porque o Hyprland 0.56 com config Lua recusa
+`hyprctl keyword`. A mudança vale até o próximo reload, e o timer reaplica.
+O lançamento rápido (`gastos-add.sh`) também dispara a aura na hora.
+Cores ajustáveis por `GASTOS_AURA_WARN` e `GASTOS_AURA_CRIT`.
+
+Desfazer: `systemctl --user disable --now pitagoras-aura.timer`, apagar os
+arquivos acima e `hyprctl reload`.
+
+## Avisos grandes no Quickshell (`integrations/quickshell/instalar.sh`)
+
+Passo 2 da proposta "Pitágoras Presença". Uma config própria do Quickshell
+(`qs -c pitagoras`), separada das outras em `~/.config/quickshell/`.
+
+| Nível | Quando | O que aparece |
+|---|---|---|
+| 1 | 75% do orçamento, ou uma categoria estourada | toast no canto por 8 s |
+| 2 | 90% | toast com texto mais firme |
+| 3 | 100% | overlay que escurece a tela, com Ver painel / Lançar gasto / Adiar 1h (Esc fecha) |
+
+Cada nível aparece uma vez por fatura, e o overlay uma vez por dia (o histórico
+fica em `~/.local/share/gastos/avisos.json`). "Adiar 1h" esquece o aviso do dia
+e checa de novo depois de uma hora. Com o saldo oculto nada aparece.
+
+Consulta `pitagoras status --json` a cada minuto, e o `gastos-add.sh` força a
+checagem logo após cada lançamento. O instalador registra `qs -c pitagoras` no
+autostart (`Startup_Apps.lua` e `.conf`, com backup).
+
+Teste sem dados reais:
+
+```
+qs -c pitagoras ipc call pitagoras simular warn75   # warn90 | crit | fechar
+qs -c pitagoras ipc call pitagoras verificar        # checagem imediata
+```
+
+Desfazer: apagar `~/.config/quickshell/pitagoras`, remover a linha
+`qs -c pitagoras` dos dois `Startup_Apps` e `qs -c pitagoras kill`.
+
+## HUD, fechamento e scratchpad (passo 3)
+
+**HUD no fundo de tela** (Quickshell, camada Background): anel do orçamento e
+as 3 categorias mais perto do limite, no canto superior esquerdo. Fica atrás de
+qualquer janela, não pega clique nem foco, e some com o saldo oculto.
+`qs -c pitagoras ipc call pitagoras hud` liga e desliga.
+
+**Tela de fechamento**: no dia de fechar a fatura (e enquanto o mês ainda for o
+atual), uma vez por fatura, abre um resumo com total, comparação com o mês
+anterior e as 5 maiores categorias. "Abrir Dez-26" roda `pitagoras mes novo`,
+que já lança assinaturas e parcelas do mês seguinte. "Depois" e Esc só fecham;
+`qs -c pitagoras ipc call pitagoras fechamento` reabre.
+
+**Scratchpad "grana"** (`~/.config/hypr/scripts/gastos-grana.sh`, **Super+Shift+X**):
+mostra e esconde o painel num special workspace, flutuante e centralizado, por
+cima do que estiver aberto. Se o painel não estiver aberto, abre e já manda para
+lá. O atalho foi acrescentado em `Keybinds.lua` e `Keybinds.conf` (com backup).
+
+Teste: `qs -c pitagoras ipc call pitagoras simular fechamento`.
+
+## Balança na Waybar (`image#gastos-balanca`)
+
+Substitui o indicador de glifo fixo. É uma balança desenhada na hora
+(`gastos-balanca.sh`, via `rsvg-convert`), com inclinação contínua: ângulo =
+(pct - 100) x 0,30, limitado a ±25 graus. O prato esquerdo leva os gastos (na
+cor do estado) e o direito o que entra. Gastou menos do que entra, o lado do
+gasto sobe; gastou mais, desce. Os PNGs ficam em `~/.cache/pitagoras/balanca`,
+um por grau e estado.
+
+Só aparece tendendo para algum lado: abaixo de 0,5 grau (cerca de 98% a 102% do
+recebimento) o módulo some, ajustável por `GASTOS_BALANCA_MIN`. Também some com
+o saldo oculto, porque ângulo e cor entregariam o estado. O HUD do Quickshell usa
+a mesma regra e o mesmo ângulo. Clique abre o scratchpad "grana" (ou o painel);
+clique direito é o lançamento rápido. Cada prato leva um bloco: verde enquanto o gasto está abaixo do que entra, vermelho depois (o do gasto cresce com o valor). Não há pulso em `crit`: módulo `image` não
+aceita classe dinâmica.
+
+O `@keyframes` do GTK 3 não aceita lista de porcentagens (`0%, 100% {}`):
+derrubou a Waybar inteira no primeiro teste. Use um bloco por passo.

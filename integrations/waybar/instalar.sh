@@ -298,6 +298,79 @@ HYPR
     fi
 fi
 
+# ------------------------------------ balança (inclina em qualquer grau)
+# image#gastos-balanca: balança desenhada na hora, inclinada de forma contínua
+# conforme o gasto, e que some quando está equilibrada ou com o saldo oculto.
+# Substitui o antigo custom/gastos-indicador (glifo fixo), removido abaixo.
+install -m 755 "$AQUI/gastos-balanca.sh" "$WAYBAR/gastos-balanca.sh"
+rm -f "$WAYBAR/gastos-indicador.sh"
+rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/pitagoras/balanca"   # PNGs antigos (o desenho mudou)
+
+CONFIG_B="$(readlink -f "$WAYBAR/config")"
+ESTILO_B="$(readlink -f "$WAYBAR/style.css")"
+if grep -q 'gastos-indicador' "$WAYBAR/UserModules" "$CONFIG_B" "$ESTILO_B" 2>/dev/null; then
+    backup "$WAYBAR/UserModules"; backup "$CONFIG_B"; backup "$ESTILO_B"
+    python3 - "$WAYBAR/UserModules" "$CONFIG_B" "$ESTILO_B" <<'PY'
+import re, sys
+um, cfg, css = sys.argv[1:4]
+t = open(um, encoding="utf-8").read()
+t = re.sub(r'"custom/gastos-indicador":\s*\{[^{}]*\},?\s*\n', '', t)
+open(um, "w", encoding="utf-8").write(t)
+t = open(cfg, encoding="utf-8").read()
+t = re.sub(r'[ \t]*"custom/gastos-indicador",\n?', '', t)
+open(cfg, "w", encoding="utf-8").write(t)
+t = open(css, encoding="utf-8").read()
+t = re.sub(r'\n?/\* ---- GASTOS: indicador \(só ícone\) ---- \*/.*?@keyframes gastos-pulso \{.*?\n\}\n', '\n', t, flags=re.S)
+open(css, "w", encoding="utf-8").write(t)
+PY
+    info "removido: custom/gastos-indicador (glifo fixo)"
+fi
+if ! grep -q '"image#gastos-balanca"' "$WAYBAR/UserModules"; then
+    backup "$WAYBAR/UserModules"
+    python3 - "$WAYBAR/UserModules" "$SINAL" <<'PY'
+import sys
+p, sinal = sys.argv[1], sys.argv[2]
+t = open(p, encoding="utf-8").read()
+bloco = f"""\"image#gastos-balanca\": {{
+    "exec": "$HOME/.config/waybar/gastos-balanca.sh",
+    "size": 36,
+    "interval": 300,
+    "signal": {sinal},
+    "exec-on-event": true,
+    "tooltip": true,
+    "on-click": "$HOME/.config/hypr/scripts/gastos-grana.sh || $HOME/.config/waybar/gastos-painel.sh",
+    "on-click-right": "$HOME/.config/waybar/gastos-add.sh"
+}},
+
+"""
+i = t.index('"custom/gastos": {')
+open(p, "w", encoding="utf-8").write(t[:i] + bloco + t[i:])
+PY
+    info "módulo image#gastos-balanca: configurado"
+fi
+if ! grep -q '"image#gastos-balanca"' "$CONFIG_B"; then
+    backup "$CONFIG_B"
+    python3 - "$CONFIG_B" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p, encoding="utf-8").read()
+i = t.index('"custom/gastos",')
+open(p, "w", encoding="utf-8").write(t[:i] + '"image#gastos-balanca",\n    ' + t[i:])
+PY
+    info "posição na barra: ao lado de custom/gastos"
+fi
+if ! grep -q '#gastos-balanca' "$ESTILO_B"; then
+    backup "$ESTILO_B"
+    cat >> "$ESTILO_B" <<'CSS'
+
+/* ---- GASTOS: balança ---- */
+#gastos-balanca {
+    padding: 0 6px;
+}
+CSS
+    info "estilo: #gastos-balanca"
+fi
+
 echo
 echo "pronto. recarregue a barra com:  pkill -SIGUSR2 waybar"
 echo "e o Hyprland com:                hyprctl reload"

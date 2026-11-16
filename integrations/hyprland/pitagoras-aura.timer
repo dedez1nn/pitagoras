@@ -1,0 +1,9 @@
+[Unit]
+Description=Atualiza a aura do Pitágoras a cada 5 minutos
+
+[Timer]
+OnStartupSec=20
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

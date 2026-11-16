@@ -1,0 +1,6 @@
+[Unit]
+Description=Pitágoras: cor da borda das janelas conforme o estado do mês
+
+[Service]
+Type=oneshot
+ExecStart=%h/.config/hypr/scripts/gastos-aura.sh

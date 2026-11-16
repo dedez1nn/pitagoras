@@ -18,7 +18,14 @@ fi
 
 SINAL=${GASTOS_SINAL_WAYBAR:-6}
 
-atualiza_barra() { pkill -RTMIN+$SINAL waybar 2>/dev/null || true; }
+atualiza_barra() {
+    pkill -RTMIN+$SINAL waybar 2>/dev/null || true
+    # Aura do Hyprland (integrations/hyprland), se estiver instalada.
+    local aura="$HOME/.config/hypr/scripts/gastos-aura.sh"
+    [ -x "$aura" ] && "$aura" >/dev/null 2>&1 &
+    # Avisos grandes (integrations/quickshell), se estiverem rodando.
+    qs -c pitagoras ipc call pitagoras verificar >/dev/null 2>&1 &
+}
 
 resumo=$("$GASTOS_BIN" resumo 2>/dev/null | sed -n '1p')
 # listview desabilitada: é um campo de entrada, não um seletor — sem isso o
