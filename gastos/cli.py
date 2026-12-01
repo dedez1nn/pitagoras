@@ -13,7 +13,7 @@ from datetime import date
 from pathlib import Path
 
 from . import ciclo as ciclo_mod
-from . import csv_import, db, indicadores, juros, ods_export, ods_import
+from . import csv_import, db, indicadores, juros, ods_export, ods_import, reincidencia
 from .config import DIA_FECHAMENTO, DIA_VENCIMENTO, OCULTO_FLAG, PORTA_PAINEL
 from .money import fmt
 from .money import parse as parse_money
@@ -72,11 +72,11 @@ def cmd_add(args, con) -> int:
             + ", ".join(nomes.values()), args)
 
     lanc_id = db.inserir_lancamento(
-        con, l.data, l.nome, l.categoria_id, l.valor_cents, l.iof_cents
+        con, l.data, l.nome, l.categoria_id, l.valor_cents, l.iof_cents, meio=l.meio
     )
     con.commit()
 
-    c = db.mes_para_data(con, l.data)
+    c = db.mes_do_lancamento(con, lanc_id)
     tot = db.totais_mes(con, c["id"])
 
     marca_json = " (categoria inferida)" if l.inferida else ""
@@ -127,7 +127,9 @@ def cmd_resumo(args, con) -> int:
         return 0
 
     ini = date.fromisoformat(c["inicio"]); fim = date.fromisoformat(c["fim"])
-    print(f"{cores.B}{c['rotulo']}{cores.R}  {cores.D}fatura {ini.strftime('%d/%m')}"
+    cini, cfim = db.intervalo_conta(con, c)
+    print(f"{cores.B}{c['rotulo']}{cores.R}  {cores.D}conta {cini.strftime('%d/%m')}"
+          f" → {cfim.strftime('%d/%m')}  ·  cartão (fatura) {ini.strftime('%d/%m')}"
           f" → {fim.strftime('%d/%m')}{cores.R}")
     print()
     for r in resumo:
@@ -354,7 +356,8 @@ def cmd_mes(args, con) -> int:
         for c in db.listar_meses(con):
             t = db.totais_mes(con, c["id"])
             cor = cores.estado(t["estado"])
-            print(f"  {c['rotulo']:<8} {c['inicio']} → {c['fim']}  "
+            ci, cf = db.intervalo_conta(con, c)
+            print(f"  {c['rotulo']:<8} conta {ci} → {cf}  cartão {c['inicio']} → {c['fim']}  "
                   f"{cor}{fmt(t['total_cents']):>12}{cores.R} / {fmt(c['recebimento_cents']):>11}"
                   f"  {t['n']:>3} lanç.")
         return 0
@@ -390,12 +393,23 @@ def cmd_mes(args, con) -> int:
 
     if args.acao == "recebimento":
         c = _mes_alvo(con, args.rotulo)
-        if not args.recebimento:
-            return _erro("informe o valor. Ex: `gastos mes recebimento 1500`", args)
-        rec = parse_money(args.recebimento)
-        con.execute("UPDATE ciclo SET recebimento_cents=? WHERE id=?", (rec, c["id"]))
+        if not args.recebimento and not args.data:
+            return _erro("informe o valor e/ou a data. Ex: `gastos mes recebimento Nov-26 "
+                         "--recebimento 1000 --data 05/11`", args)
+        if args.recebimento:
+            rec = parse_money(args.recebimento)
+            con.execute("UPDATE ciclo SET recebimento_cents=? WHERE id=?", (rec, c["id"]))
+            print(f"{c['rotulo']}: recebimento agora é {fmt(rec)}")
+        if args.data:
+            ano, _ = ciclo_mod.parse_rotulo(c["rotulo"])
+            lido = parse_linha(args.data, {}, hoje=date(ano, 1, 1))
+            if not lido.data_explicita:
+                return _erro(f"não entendi a data {args.data!r}. Ex: 05/11", args)
+            quando = lido.data
+            movidos = db.definir_recebimento_data(con, c["id"], quando)
+            print(f"{c['rotulo']}: o mês da conta começa em {quando:%d/%m/%Y}"
+                  f" ({movidos} lançamento(s) da conta mudaram de mês)")
         con.commit()
-        print(f"{c['rotulo']}: recebimento agora é {fmt(rec)}")
         return 0
 
     if args.acao == "apagar":
@@ -660,7 +674,7 @@ def cmd_importar(args, con) -> int:
     if not caminho.exists():
         return _erro(f"arquivo não encontrado: {caminho}", args)
 
-    if caminho.suffix.lower() == ".csv":
+    if caminho.suffix.lower() in (".csv", ".pdf"):
         return _importar_csv(args, con, caminho)
 
     rel = ods_import.importar(con, caminho, substituir=args.substituir)
@@ -676,25 +690,111 @@ def cmd_importar(args, con) -> int:
     return 0
 
 
+def _confirmar_reincidencias(con, novos: list[dict]) -> tuple[dict, set]:
+    """Pergunta, uma vez por nome, se o que já apareceu antes entra na mesma
+    categoria. Devolve ({chave: categoria}, {chaves a não lançar})."""
+    nomes = {c["id"]: c["nome"] for c in db.listar_categorias(con)}
+    aceitas = {reincidencia.chave(t): i for i, n in nomes.items() for t in (i, n)}
+    grupos: dict[str, list[dict]] = {}
+    for item in novos:
+        if item.get("reincidencia"):
+            grupos.setdefault(reincidencia.chave(item["nome"]), []).append(item)
+
+    categorias: dict[str, str] = {}
+    ignorar: set[str] = set()
+    for itens in grupos.values():
+        r = itens[0]["reincidencia"]
+        outras = f", de {r['total']} lançamentos" if r["total"] > r["vezes"] else ""
+        print(f"\n  \"{r['nome']}\" encontrado ({r['vezes']}x em {nomes[r['categoria']]}{outras}).")
+        for i in itens:
+            print(f"    {date.fromisoformat(i['data']):%d/%m}  {fmt(i['valor_cents']):>12}  {i['nome']}")
+        resposta = None
+        while resposta not in ("", "s", "sim", "n", "nao", "não"):
+            resposta = input("  Deseja adicionar na mesma categoria? [S/n] ").strip().lower()
+        cat = r["categoria"]
+        if resposta.startswith("n"):
+            cat = None
+            while cat is None:
+                texto = input(f"  Qual categoria? ({', '.join(nomes)}; vazio = não lançar) ").strip()
+                if not texto:
+                    break
+                cat = aceitas.get(reincidencia.chave(texto))
+        for i in itens:
+            if cat:
+                categorias[i["chave"]] = cat
+            else:
+                ignorar.add(i["chave"])
+    return categorias, ignorar
+
+
 def _importar_csv(args, con, caminho: Path) -> int:
     try:
-        rel = csv_import.importar(con, caminho)
+        categorias, ignorar = None, None
+        if sys.stdin.isatty() and not (args.simular or args.json or args.sem_perguntar):
+            # primeiro lê sem gravar, para não segurar o banco durante as perguntas
+            previa = csv_import.importar(con, caminho)
+            con.rollback()
+            categorias, ignorar = _confirmar_reincidencias(con, previa.novos)
+        rel = csv_import.importar(con, caminho, categorias=categorias, ignorar=ignorar)
     except csv_import.FormatoDesconhecido as e:
         return _erro(str(e), args)
-    con.commit()
+    except (KeyboardInterrupt, EOFError):
+        con.rollback()
+        return _erro("importação cancelada, nada foi gravado", args)
+    if args.simular:
+        con.rollback()
+    else:
+        con.commit()
 
     if args.json:
         print(json.dumps(vars(rel), ensure_ascii=False))
         return 0
 
+    cores = C(sys.stdout.isatty())
+    quando = lambda iso: date.fromisoformat(iso).strftime("%d/%m")
+    if args.simular:
+        print(f"  {cores.B}simulação: nada foi gravado{cores.R}")
     print(f"  extrato {rel.formato}: {rel.lidos} movimentos lidos")
+
+    if rel.formato == "nubank-cartao":
+        subs = rel.assinaturas
+        print(f"\n  {cores.B}assinaturas{cores.R} ({len(subs)} cobranças batem com as cadastradas)")
+        rotulo = {"conferida": "já lançada", "difere": "difere do banco, não alterada", "criada": "criada"}
+        for i in subs:
+            iof = f" + IOF {fmt(i['iof_cents'], simbolo=False)}" if i["iof_cents"] else ""
+            linha = f"    {i['nome']:<16}{quando(i['data'])}  {fmt(i['valor_cents']):>11}{iof}  {cores.D}{rotulo[i['acao']]}{cores.R}"
+            print(linha)
+            if i["acao"] == "difere":
+                a = i["no_banco"]
+                print(f"    {cores.D}{'':<16}no banco: {quando(a['data'])}  {fmt(a['valor_cents'])} + IOF {fmt(a['iof_cents'], simbolo=False)}{cores.R}")
+        for f in rel.assinaturas_sem_cobranca:
+            print(f"    {cores.Y}{f['nome']:<16}sem cobrança em {f['mes']} (continua com o valor cadastrado){cores.R}")
+        if rel.parcelas:
+            print(f"\n  {cores.B}parcelas{cores.R} ({len(rel.parcelas)}, não importadas: não são gasto novo)")
+            for p in rel.parcelas:
+                print(f"    {quando(p['data'])}  {fmt(p['valor_cents']):>11}  {p['nome']} {p['parcela']}")
+        print(f"\n  {cores.B}gastos{cores.R}")
     print(f"  {rel.inseridos} gastos lançados")
+    for i in rel.novos:
+        r = i.get("reincidencia")
+        if r:   # categoria veio do histórico sem pergunta: mostra para conferir
+            print(f"    {quando(i['data'])}  {fmt(i['valor_cents']):>11}  {i['nome']}  "
+                  f"{cores.D}{i['categoria']} (como \"{r['nome']}\"){cores.R}")
+    if rel.ignorados_usuario:
+        print(f"  {rel.ignorados_usuario} não lançados a seu pedido")
     if rel.duplicados:
         print(f"  {rel.duplicados} já lançados antes, pulados")
+    if rel.iofs_anexados:
+        print(f"  {rel.iofs_anexados} IOF anexados às compras do mesmo dia")
     if rel.ignorados_entrada:
         print(f"  {rel.ignorados_entrada} entradas ignoradas (não são gasto)")
     if rel.ignorados_fatura:
         print(f"  {rel.ignorados_fatura} pagamentos de fatura ignorados")
+    for p in rel.pagamentos_fatura:
+        print(f"  {quando(p['data'])}  {fmt(p['valor_cents'])} para {p['nome']}: tratado como pagamento da "
+              f"fatura de {quando(p['vencimento'])} ({fmt(p['total_cents'])}), não lançado")
+    if rel.fatura:
+        print(f"  fatura com vencimento em {quando(rel.fatura['vencimento'])}: {fmt(rel.fatura['total_cents'])}")
     if rel.sem_categoria:
         print(f"  {len(rel.sem_categoria)} sem categoria conhecida — lance à mão:")
         for m in rel.sem_categoria:
@@ -754,6 +854,7 @@ def construir_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("mes", help="cria e inspeciona meses")
     c.add_argument("acao", choices=["listar", "novo", "recebimento", "apagar"])
     c.add_argument("rotulo", nargs="?"); c.add_argument("--recebimento")
+    c.add_argument("--data", help="dia em que o recebimento caiu (início do mês da conta), ex: 05/11")
     c.set_defaults(func=cmd_mes)
 
     s = sub.add_parser("assinaturas", help="assinaturas recorrentes")
@@ -790,10 +891,14 @@ def construir_parser() -> argparse.ArgumentParser:
     i.add_argument("--json", action="store_true")
     i.set_defaults(func=cmd_indicadores)
 
-    im = sub.add_parser("importar", help="importa uma planilha .ods ou um extrato .csv (Inter, Nubank)")
+    im = sub.add_parser("importar", help="importa uma planilha .ods ou um extrato .csv/.pdf (Inter, Nubank)")
     im.add_argument("arquivo")
     im.add_argument("--substituir", action="store_true", help="só vale para .ods")
     im.add_argument("--json", action="store_true", help="só vale para .csv")
+    im.add_argument("--simular", action="store_true",
+                    help="só vale para .csv: mostra o que faria e não grava nada")
+    im.add_argument("--sem-perguntar", action="store_true",
+                    help="só vale para .csv/.pdf: aceita a categoria do histórico sem confirmar")
     im.set_defaults(func=cmd_importar)
 
     ex = sub.add_parser("exportar", help="exporta o banco para .ods")

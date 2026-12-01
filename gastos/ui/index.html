@@ -201,14 +201,30 @@ thead th{position:sticky;top:0;z-index:1;text-align:left;font-weight:500;
   font-size:var(--fs-micro);letter-spacing:0.12em;text-transform:uppercase;
   color:var(--ink-4);padding:0 8px 6px;
   background-color:rgba(11,12,13,0.95)}
-tbody td{padding:5px 8px;border-top:1px solid rgba(200,206,211,0.08);color:var(--ink-2)}
+tbody td{padding:5px 8px;border-top:1px solid rgba(200,206,211,0.08);color:var(--ink-2);cursor:default}
 tbody tr:hover td{background-color:rgba(200,206,211,0.04)}
+tbody tr.editavel td{cursor:pointer}
 td.r,th.r{text-align:right}
 td.val{color:var(--ink);font-weight:500}
 td.dt{color:var(--ink-4);font-size:var(--fs-mini)}
-.del{opacity:0;padding:0 5px;border:none;background:none;color:var(--crit);font-size:var(--fs-sm);line-height:1}
-tr:hover .del,.del:focus-visible{opacity:.8}
-.del:hover{opacity:1}
+.del,.edt{opacity:0;padding:6px 8px;border:none;border-radius:0;background:none;
+  font-size:var(--fs-base);line-height:1;transition:background-color .15s var(--ease),opacity .15s var(--ease)}
+.del{color:var(--crit)}
+.edt{color:var(--info)}
+tr:hover .del,.del:focus-visible,tr:hover .edt,.edt:focus-visible{opacity:.8}
+.del:hover,.edt:hover{opacity:1;background-color:rgba(200,206,211,0.10)}
+tr.edicao td{cursor:default;background-color:rgba(57,214,255,0.05)}
+.tbl-input,.tbl-select{width:100%;padding:3px 6px;font-size:var(--fs-sm);border-radius:0;
+  background-color:rgba(6,7,8,0.60);border:1px solid var(--brd);color:var(--ink);font:inherit;
+  text-transform:uppercase}
+.tbl-select{appearance:none;-webkit-appearance:none;padding-right:16px;
+  background-image:linear-gradient(45deg,transparent 50%,var(--ink-3) 50%),
+                   linear-gradient(135deg,var(--ink-3) 50%,transparent 50%);
+  background-position:calc(100% - 9px) 8px,calc(100% - 5px) 8px;
+  background-size:3px 3px,3px 3px;background-repeat:no-repeat}
+.tbl-select option{background:#0b0c0d;color:#D7DBDE}
+.acoes-linha{display:flex;gap:4px;justify-content:flex-end}
+.ok{color:var(--good)}
 .tag{display:inline-block;padding:0 7px;border-radius:0;font-size:var(--fs-micro);
   font-weight:500;letter-spacing:0.05em;text-transform:uppercase;border:1px solid}
 .tag.lazer{color:var(--crit);background:rgba(255,90,60,0.12);border-color:rgba(255,90,60,0.28)}
@@ -289,6 +305,32 @@ input[type=text]:focus{outline:none;border-color:var(--brd-strong);background-co
   .tab{padding:5px 10px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* ---------- importar prints do extrato ---------- */
+.rofi.pr{width:min(1040px,96vw);display:flex;flex-direction:column;gap:10px;max-height:82vh}
+.scrim:has(.rofi.pr){padding-top:6vh}
+.pr-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.pr-head label{font-size:var(--fs-mini);color:var(--ink-3);display:flex;align-items:center;gap:6px}
+.pr-status{font-size:var(--fs-sm);color:var(--ink-2)}
+.pr-wrap{overflow:auto;border:1px solid var(--hair);min-height:80px}
+.pr-wrap table{min-width:760px}
+.pr-wrap td{padding:4px 6px;vertical-align:middle}
+.pr-wrap tr.off td{opacity:.45}
+.pr-in{width:100%;padding:3px 6px;font:inherit;font-size:var(--fs-sm);background-color:rgba(6,7,8,0.60);
+  border:1px solid var(--brd);color:var(--ink);border-radius:0}
+.pr-in:focus{outline:none;border-color:var(--brd-strong)}
+.pr-in.num{text-align:right;width:92px}
+.pr-in.sem{border-color:var(--warn,#e0a63a)}
+.pr-in.inf{border-style:dashed}
+.pr-tag{font-size:var(--fs-micro);padding:1px 5px;border:1px solid var(--brd);color:var(--ink-3);margin-left:6px;white-space:nowrap}
+.pr-in[type=date]{width:150px;color-scheme:dark}
+.pr-ent{color:var(--ok,#4fd1a1)}
+.pr-pergunta{font-size:var(--fs-mini);color:var(--warn,#e0a63a);margin-top:4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.pr-pergunta .btn{padding:1px 8px;font-size:var(--fs-mini)}
+.rofi.pr-conf{width:min(620px,94vw)}
+.pr-conf table{min-width:0}
+.pr-conf td{padding:5px 8px;font-size:var(--fs-sm)}
+.pr-conf td.r{white-space:nowrap}
 </style>
 </head>
 <body>
@@ -300,6 +342,10 @@ input[type=text]:focus{outline:none;border-color:var(--brd-strong);background-co
     <span id="periodo" style="font-size:var(--fs-sm);color:var(--ink-3)"></span>
     <span class="spacer"></span>
     <button class="btn primario" id="b-add">+ lançar <span class="kbd">a</span></button>
+    <button class="btn" id="b-prints" title="Importar prints do extrato" aria-label="Importar prints do extrato">📷 prints</button>
+    <input type="file" id="pr-file" accept="image/*" multiple hidden>
+    <button class="btn" id="b-extrato" title="Importar extrato ou fatura (.csv / .pdf)" aria-label="Importar extrato ou fatura">📥 extrato</button>
+    <input type="file" id="ex-file" accept=".csv,.pdf" hidden>
     <button class="btn" id="b-wallpaper" title="Escolher wallpaper" aria-label="Escolher wallpaper">🖼</button>
     <button class="btn" id="b-reload" title="Recarregar" aria-label="Recarregar">↻</button>
   </div>
@@ -354,6 +400,72 @@ input[type=text]:focus{outline:none;border-color:var(--brd-strong);background-co
     </div>
   </div>
 </div>
+<div class="scrim" id="scrim-prints">
+  <div class="rofi pr" role="dialog" aria-modal="true" aria-label="Importar prints do extrato">
+    <div class="pr-head">
+      <span class="eyebrow">Importar prints do extrato</span>
+      <label><input type="checkbox" id="pr-so-gastos" checked> só gastos (esconde entradas e aplicações)</label>
+    </div>
+    <div class="pr-status" id="pr-status"></div>
+    <div class="pr-wrap">
+      <table>
+        <thead><tr><th></th><th>Data</th><th>Tipo</th><th>Nome</th><th class="r">Valor</th><th>Categoria</th></tr></thead>
+        <tbody id="pr-corpo"></tbody>
+      </table>
+    </div>
+    <div class="pr-head">
+      <span class="pr-status" id="pr-resumo"></span>
+      <span style="display:flex;gap:8px;align-items:center">
+        <button class="btn" id="pr-sim" hidden>sim para todos os encontrados</button>
+        <select id="pr-cat-todos" aria-label="Categoria para as selecionadas sem categoria"></select>
+        <button class="btn primario" id="pr-ok" disabled>lançar</button>
+      </span>
+    </div>
+    <div class="rofi-erro" id="pr-erro"></div>
+    <div class="rofi-foot">
+      <span>Preencha a categoria de cada gasto marcado. Nada é lançado antes de você confirmar.</span>
+      <span><span class="kbd">Esc</span> fecha</span>
+    </div>
+  </div>
+</div>
+<div class="scrim" id="scrim-extrato">
+  <div class="rofi pr" role="dialog" aria-modal="true" aria-label="Importar extrato">
+    <div class="pr-head"><span class="eyebrow" id="ex-titulo">Importar extrato</span></div>
+    <div class="pr-status" id="ex-status"></div>
+    <div class="pr-wrap">
+      <table>
+        <thead><tr><th></th><th>Data</th><th>Nome</th><th class="r">Valor</th><th>Categoria</th></tr></thead>
+        <tbody id="ex-corpo"></tbody>
+      </table>
+    </div>
+    <div class="pr-head">
+      <span class="pr-status" id="ex-resumo"></span>
+      <span style="display:flex;gap:8px;align-items:center">
+        <button class="btn" id="ex-sim" hidden>sim para todos os encontrados</button>
+        <select id="ex-cat-todos" aria-label="Categoria para as linhas sem categoria"></select>
+        <button class="btn primario" id="ex-ok" disabled>importar</button>
+      </span>
+    </div>
+    <div class="rofi-erro" id="ex-erro"></div>
+    <div class="rofi-foot">
+      <span>Escolha a categoria de cada gasto. Desmarque o que não quer importar. Nada é gravado antes de confirmar.</span>
+      <span><span class="kbd">Esc</span> fecha</span>
+    </div>
+  </div>
+</div>
+<div class="scrim" id="scrim-conflito">
+  <div class="rofi pr-conf" role="alertdialog" aria-modal="true" aria-labelledby="cf-titulo">
+    <div class="eyebrow" id="cf-titulo">Esse valor já existe no mesmo período</div>
+    <p class="pr-status" id="cf-texto" style="margin:8px 0"></p>
+    <div class="pr-wrap" style="max-height:30vh"><table><tbody id="cf-lista"></tbody></table></div>
+    <div class="pr-head" style="margin-top:10px;justify-content:flex-end;gap:8px">
+      <button class="btn" id="cf-cancela">cancelar</button>
+      <button class="btn" id="cf-dup" title="Mantém o lançamento antigo e cria outro igual">lançar duplicado</button>
+      <button class="btn primario" id="cf-subs" title="Troca nome, categoria e valor do lançamento antigo pelos desta linha">substituir</button>
+    </div>
+    <div class="rofi-foot"><span><b>Substituir</b> atualiza o lançamento que já existe. <b>Lançar duplicado</b> cria outro.</span><span><span class="kbd">Esc</span> cancela</span></div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -375,7 +487,7 @@ const ABAS = [
   {id:'investir',    rotulo:'Investir'},
 ];
 
-let ESTADO = null, FILTRO = null, MES = null, ABA = null;
+let ESTADO = null, FILTRO = null, MES = null, ABA = null, EDITANDO = null;
 
 function toast(msg, erro){
   const t = $('#toast');
@@ -452,6 +564,43 @@ function abaDaURL(){
   return ABAS.some(a=>a.id===h) ? h : ABAS[0].id;
 }
 window.addEventListener('hashchange', ()=>irPara(abaDaURL(), false));
+
+/* ------------------------------------------------- linha de lançamento */
+function linhaLancamento(l, categorias, resgatePorLancamento){
+  if (l.id === EDITANDO){
+    const opcoes = categorias.map(c =>
+      `<option value="${esc(c.id)}"${c.id===l.categoria_id?' selected':''}>${esc(c.nome)}</option>`).join('');
+    return `
+      <tr class="edicao" data-linha-editar="${l.id}">
+        <td class="dt num">${dbr(l.data)}</td>
+        <td><input class="tbl-input" type="text" data-f="nome" value="${esc(l.nome)}"
+              aria-label="Nome do lançamento"></td>
+        <td><select class="tbl-select" data-f="categoria" aria-label="Categoria do lançamento">${opcoes}</select></td>
+        <td class="r num" style="color:${l.iof_cents?'var(--ink-3)':'var(--ink-4)'}">${
+          l.iof_cents?BRL(l.iof_cents):'—'}</td>
+        <td class="r"><input class="tbl-input num" type="text" data-f="valor" value="${NUM(l.valor_cents/100)}"
+              style="text-align:right" aria-label="Valor do lançamento"></td>
+        <td class="r"><div class="acoes-linha">
+          <button class="edt ok" data-salvar="${l.id}" title="Salvar" aria-label="Salvar edição" style="opacity:.8">✓</button>
+          <button class="del" data-cancelar="${l.id}" title="Cancelar" aria-label="Cancelar edição" style="opacity:.8">✕</button>
+        </div></td>
+      </tr>`;
+  }
+  return `
+    <tr class="editavel" data-editar="${l.id}" title="Clique para editar">
+      <td class="dt num">${dbr(l.data)}</td>
+      <td>${esc(l.nome)}${resgatePorLancamento.has(l.id)?
+        ` <span class="iof" title="Pago com resgate do investimento">↺ resgate</span>`:''}</td>
+      <td><span class="tag ${esc(l.categoria_id)}">${esc(l.categoria_nome)}</span></td>
+      <td class="r num" style="color:${l.iof_cents?'var(--ink-3)':'var(--ink-4)'}">${
+        l.iof_cents?BRL(l.iof_cents):'—'}</td>
+      <td class="r val num">${BRL(l.valor_cents)}</td>
+      <td class="r"><div class="acoes-linha">
+        <button class="edt" title="Editar" aria-label="Editar ${esc(l.nome)}">✎</button>
+        <button class="del" data-del="${l.id}" title="Remover" aria-label="Remover ${esc(l.nome)}">✕</button>
+      </div></td>
+    </tr>`;
+}
 
 /* ------------------------------------------------------------- render */
 function render(){
@@ -567,16 +716,8 @@ function render(){
     <div class="tbl-scroll"><table>
       <thead><tr><th>Data</th><th>Nome</th><th>Categoria</th>
         <th class="r">IOF</th><th class="r">Valor</th><th></th></tr></thead>
-      <tbody>${lancamentos.filter(l=>!FILTRO||l.categoria_id===FILTRO).map(l => `
-        <tr><td class="dt num">${dbr(l.data)}</td>
-          <td>${esc(l.nome)}${resgatePorLancamento.has(l.id)?
-            ` <span class="iof" title="Pago com resgate do investimento">↺ resgate</span>`:''}</td>
-          <td><span class="tag ${esc(l.categoria_id)}">${esc(l.categoria_nome)}</span></td>
-          <td class="r num" style="color:${l.iof_cents?'var(--ink-3)':'var(--ink-4)'}">${
-            l.iof_cents?BRL(l.iof_cents):'—'}</td>
-          <td class="r val num">${BRL(l.valor_cents)}</td>
-          <td class="r"><button class="del" data-del="${l.id}"
-              title="Remover" aria-label="Remover ${esc(l.nome)}">✕</button></td></tr>`).join('')}
+      <tbody id="tbl-lancamentos">${lancamentos.filter(l=>!FILTRO||l.categoria_id===FILTRO)
+        .map(l => linhaLancamento(l, categorias, resgatePorLancamento)).join('')}
       </tbody></table></div>
   </section>
 
@@ -687,6 +828,10 @@ function render(){
   }));
   desenharQueima(serie, t.recebimento_cents);
   ligarEventos();
+  if (EDITANDO != null){
+    const inp = document.querySelector(`tr[data-linha-editar="${EDITANDO}"] [data-f="nome"]`);
+    if (inp){ inp.focus(); inp.select(); }
+  }
 }
 
 /* ------------------------------------------------------- gráfico burn */
@@ -770,11 +915,28 @@ function ligarEventos(){
 
   const bam=$('#b-apagar-mes'); if(bam) bam.addEventListener('click', apagarMes);
 
-  document.querySelectorAll('[data-del]').forEach(b=>b.addEventListener('click',async ()=>{
+  document.querySelectorAll('[data-del]').forEach(b=>b.addEventListener('click',async e=>{
+    e.stopPropagation();
     const r = await fetch('/api/lancamento/'+b.dataset.del,{method:'DELETE'});
     const j = await r.json();
     if(j.ok){ ESTADO=j.estado; render(); toast('lançamento removido'); }
     else toast(j.erro||'não deu para remover', true);
+  }));
+
+  const tblLanc = $('#tbl-lancamentos');
+  if (tblLanc) tblLanc.addEventListener('click', e=>{
+    const linha = e.target.closest('[data-editar]');
+    if (linha){ EDITANDO = Number(linha.dataset.editar); render(); }
+  });
+  document.querySelectorAll('[data-salvar]').forEach(b=>b.addEventListener('click', e=>{
+    e.stopPropagation(); salvarEdicao(Number(b.dataset.salvar));
+  }));
+  document.querySelectorAll('[data-cancelar]').forEach(b=>b.addEventListener('click', e=>{
+    e.stopPropagation(); EDITANDO=null; render();
+  }));
+  document.querySelectorAll('tr.edicao').forEach(tr=>tr.addEventListener('keydown', e=>{
+    if (e.key==='Enter'){ e.preventDefault(); salvarEdicao(Number(tr.dataset.linhaEditar)); }
+    else if (e.key==='Escape'){ e.preventDefault(); EDITANDO=null; render(); }
   }));
 
   const go=$('#pc-go');
@@ -824,6 +986,21 @@ function ligarEventos(){
     if(j.ok){ ESTADO=j.estado; render(); toast('resgatado'); }
     else erro.textContent = j.erro || 'não deu para resgatar';
   });
+}
+
+/* ------------------------------------------------ editar lançamento */
+async function salvarEdicao(id){
+  const linha = document.querySelector(`tr[data-linha-editar="${id}"]`);
+  if (!linha) return;
+  const nome = linha.querySelector('[data-f="nome"]').value.trim();
+  const valor = linha.querySelector('[data-f="valor"]').value.trim();
+  const categoria = linha.querySelector('[data-f="categoria"]').value;
+  if (!nome || !valor){ toast('preencha nome e valor', true); return; }
+  const r = await fetch('/api/lancamento/'+id, {method:'PUT', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({nome, valor, categoria})});
+  const j = await r.json();
+  if (j.ok){ ESTADO=j.estado; EDITANDO=null; render(); toast('lançamento atualizado'); }
+  else toast(j.erro || 'não deu para atualizar', true);
 }
 
 $('#sel-mes').addEventListener('change', e => {
@@ -926,6 +1103,283 @@ async function apagarMes(){
   }
 }
 
+
+/* ------------------------------------------------ importar prints (OCR) */
+const scrimPr=$('#scrim-prints'), prCorpo=$('#pr-corpo');
+let PR=[];
+const prOculta = r => $('#pr-so-gastos').checked && (r.entrada || r.tipo==='Aplicação');
+const prValor = txt => { const n=parseFloat(String(txt).replace(/\./g,'').replace(',','.').replace(/[^0-9.]/g,'')); return isNaN(n)?0:Math.round(n*100); };
+const prBase64 = f => new Promise((ok,no)=>{ const fr=new FileReader();
+  fr.onload=()=>ok(String(fr.result).split(',')[1]); fr.onerror=no; fr.readAsDataURL(f); });
+function fecharPrints(){ scrimPr.classList.remove('open'); }
+scrimPr.addEventListener('click', e=>{ if(e.target===scrimPr) fecharPrints(); });
+
+/* nome que já apareceu: a categoria só vale depois que a pessoa confirma */
+const comPergunta = i => i.reincidencia ? {...i, categoria:'', pergunta:true} : i;
+function perguntaHist(r){
+  if(!r.pergunta) return '';
+  const h=r.reincidencia, cat=ESTADO.categorias.find(c=>c.id===h.categoria);
+  return `<div class="pr-pergunta"><span>“${esc(h.nome)}” encontrado (${h.vezes}x em ${esc(cat?cat.nome:h.categoria)}${h.total>h.vezes?`, de ${h.total}`:''}). Deseja adicionar na mesma categoria?</span>
+    <button type="button" class="btn" data-hist="sim">sim</button>
+    <button type="button" class="btn" data-hist="nao">não</button></div>`;
+}
+/* a resposta vale para todas as linhas pendentes com o mesmo nome */
+function responderHist(linhas, r, sim){
+  const nome=r.nome.trim().toLowerCase();
+  linhas.filter(o=>o.pergunta && o.nome.trim().toLowerCase()===nome).forEach(o=>{
+    o.pergunta=false; if(sim) o.categoria=o.reincidencia.categoria;
+  });
+}
+function simParaTodos(linhas){
+  linhas.filter(o=>o.pergunta && o.sel).forEach(o=>{ o.pergunta=false; o.categoria=o.reincidencia.categoria; });
+}
+
+async function lerPrints(arquivos){
+  if(!arquivos.length) return;
+  arquivos.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+  PR=[]; prCorpo.innerHTML=''; $('#pr-erro').textContent=''; $('#pr-resumo').textContent='';
+  $('#pr-ok').disabled=true;
+  scrimPr.classList.add('open');
+  const N=arquivos.length, listas=new Array(N); let feitos=0, prox=0, falhas=[];
+  const status=()=>{ $('#pr-status').textContent = `lendo os prints… ${feitos}/${N} (leva uns segundos cada)`; };
+  status();
+  const trabalhador = async ()=>{
+    while(prox<N){
+      const i=prox++;
+      try{
+        const r=await fetch('/api/print/ler',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({imagem:await prBase64(arquivos[i]), nome:arquivos[i].name})});
+        const j=await r.json();
+        if(!j.ok) throw new Error(j.erro||'falha na leitura');
+        listas[i]=j.itens;
+      }catch(e){ listas[i]=[]; falhas.push(`${arquivos[i].name}: ${e.message}`); }
+      feitos++; status();
+    }
+  };
+  await Promise.all(Array.from({length:Math.min(3,N)}, trabalhador));
+  let j;
+  try{
+    const r=await fetch('/api/print/mesclar',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({listas})});
+    j=await r.json();
+  }catch{ j={ok:false,erro:'não deu para juntar os prints'}; }
+  if(!j.ok){ $('#pr-status').textContent=''; $('#pr-erro').textContent=j.erro||'erro'; return; }
+  PR=j.itens.map(i=>comPergunta({...i, sel:i.marcado, categoria:''}));
+  $('#pr-status').textContent = `${PR.length} transações em ${N} print${N>1?'s':''}`
+    + (falhas.length?` · ${falhas.length} sem leitura`:'');
+  if(falhas.length) $('#pr-erro').textContent = falhas.join(' | ');
+  renderPrints();
+}
+
+function opcoesCat(sel){
+  return '<option value="">categoria…</option>' + ESTADO.categorias.map(c =>
+    `<option value="${esc(c.id)}"${c.id===sel?' selected':''}>${esc(c.nome)}</option>`).join('');
+}
+function renderPrints(){
+  $('#pr-cat-todos').innerHTML = '<option value="">categoria p/ todas…</option>'
+    + ESTADO.categorias.map(c=>`<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('');
+  prCorpo.innerHTML = PR.map((r,i)=> prOculta(r) ? '' : `
+    <tr data-i="${i}" class="${r.sel?'':'off'}">
+      <td><input type="checkbox" data-f="sel" ${r.sel?'checked':''} aria-label="Lançar esta linha"></td>
+      <td><input class="pr-in${r.data_inferida?' inf':''}" type="date" data-f="data" value="${esc(r.data||'')}"
+           title="${r.data_inferida?'data deduzida do print anterior, confira':''}"></td>
+      <td>${esc(r.tipo)}${r.ja_lancado?'<span class="pr-tag" title="já existe um lançamento com esta data e valor">já lançado?</span>':''}</td>
+      <td><input class="pr-in" type="text" data-f="nome" value="${esc(r.nome)}">${perguntaHist(r)}</td>
+      <td class="r"><input class="pr-in num${r.entrada?' pr-ent':''}" type="text" data-f="valor" value="${BRL(r.valor_cents)}"
+           aria-label="Valor"></td>
+      <td><select class="tbl-select ${r.sel&&!r.categoria?'sem':''}" data-f="categoria">${opcoesCat(r.categoria)}</select></td>
+    </tr>`).join('');
+  prResumo();
+}
+function prResumo(){
+  const sel=PR.filter(r=>r.sel && !prOculta(r));
+  const semCat=sel.filter(r=>!r.categoria).length;
+  const semData=sel.filter(r=>!r.data||!r.nome.trim()||r.valor_cents<=0).length;
+  const total=sel.reduce((a,r)=>a+r.valor_cents,0);
+  $('#pr-sim').hidden = !sel.some(r=>r.pergunta);
+  $('#pr-resumo').textContent = sel.length
+    ? `${sel.length} selecionada${sel.length>1?'s':''} · ${RS(total)}` + (semCat?` · ${semCat} sem categoria`:'')
+    : 'nenhuma linha selecionada';
+  const ok=$('#pr-ok');
+  ok.disabled = !sel.length || semCat>0 || semData>0;
+  ok.textContent = sel.length ? `lançar ${sel.length}` : 'lançar';
+  prCorpo.querySelectorAll('tr').forEach(tr=>{
+    const r=PR[+tr.dataset.i], s=tr.querySelector('select');
+    if(s) s.classList.toggle('sem', r.sel && !r.categoria);
+    tr.classList.toggle('off', !r.sel);
+  });
+}
+prCorpo.addEventListener('input', e=>{
+  const tr=e.target.closest('tr'); if(!tr) return;
+  const r=PR[+tr.dataset.i], f=e.target.dataset.f;
+  if(f==='nome') r.nome=e.target.value;
+  else if(f==='data') r.data=e.target.value||null;
+  prResumo();
+});
+prCorpo.addEventListener('change', e=>{
+  const tr=e.target.closest('tr'); if(!tr) return;
+  const r=PR[+tr.dataset.i], f=e.target.dataset.f;
+  if(f==='sel') r.sel=e.target.checked;
+  else if(f==='categoria'){ r.categoria=e.target.value; if(r.pergunta){ r.pergunta=false; renderPrints(); } }
+  else if(f==='valor'){ r.valor_cents=prValor(e.target.value); e.target.value=BRL(r.valor_cents); }
+  prResumo();
+});
+prCorpo.addEventListener('click', e=>{
+  const b=e.target.closest('[data-hist]'); if(!b) return;
+  responderHist(PR, PR[+b.closest('tr').dataset.i], b.dataset.hist==='sim'); renderPrints();
+});
+$('#pr-sim').addEventListener('click', ()=>{ simParaTodos(PR.filter(r=>!prOculta(r))); renderPrints(); });
+$('#pr-so-gastos').addEventListener('change', renderPrints);
+$('#pr-cat-todos').addEventListener('change', e=>{
+  const c=e.target.value; if(!c) return;
+  PR.forEach(r=>{ if(r.sel && !prOculta(r) && !r.categoria){ r.categoria=c; r.pergunta=false; } });
+  renderPrints();
+});
+
+/* ------------------------------------------- importar extrato (.csv / .pdf) */
+const scrimEx=$('#scrim-extrato'), exCorpo=$('#ex-corpo');
+let EX=[], EX_ARQ=null, EX_REL=null;
+function fecharExtrato(){ scrimEx.classList.remove('open'); }
+const exCriadas = rel => rel ? rel.assinaturas.filter(a=>a.acao==='criada').length : 0;
+scrimEx.addEventListener('click', e=>{ if(e.target===scrimEx) fecharExtrato(); });
+const exCorpoReq = async (caminho, extra) => {
+  const r=await fetch(caminho,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({nome:EX_ARQ.name, dados:await prBase64(EX_ARQ), mes:MES, ...extra})});
+  return r.json();
+};
+async function lerExtrato(arq){
+  if(!arq) return;
+  EX_ARQ=arq; EX=[]; exCorpo.innerHTML=''; $('#ex-erro').textContent=''; $('#ex-resumo').textContent='';
+  $('#ex-ok').disabled=true; $('#ex-titulo').textContent='Importar '+arq.name;
+  $('#ex-status').textContent='lendo o arquivo…';
+  scrimEx.classList.add('open');
+  let j;
+  try{ j=await exCorpoReq('/api/extrato/ler', {}); }catch{ j={ok:false,erro:'não deu para ler o arquivo'}; }
+  if(!j.ok){ $('#ex-status').textContent=''; $('#ex-erro').textContent=j.erro||'erro'; return; }
+  EX_REL=j.relatorio;
+  const rel=EX_REL;
+  EX=[...rel.novos, ...rel.sem_categoria.map(i=>({...i, categoria:'', sugerida:false}))]
+    .sort((a,b)=>b.data.localeCompare(a.data))
+    .map(i=>comPergunta({...i, categoria:i.categoria||'', sel:true}));
+  const partes=[`extrato ${rel.formato}: ${rel.lidos} movimentos`];
+  const difere=rel.assinaturas.filter(a=>a.acao==='difere'), criadas=exCriadas(rel);
+  if(rel.assinaturas.length) partes.push(`${rel.assinaturas.length} assinaturas conferidas com as cadastradas`);
+  if(criadas) partes.push(`${criadas} assinatura${criadas>1?'s':''} a lançar`);
+  if(difere.length) partes.push('diferem do lançado e não serão alteradas: '
+    + difere.map(a=>`${a.nome} (fatura ${dbr(a.data)} ${BRL(a.valor_cents)}, lançado ${dbr(a.no_banco.data)} ${BRL(a.no_banco.valor_cents)})`).join(', '));
+  if(rel.parcelas.length) partes.push(`${rel.parcelas.length} parcelas ignoradas (não são gasto novo)`);
+  if(rel.duplicados) partes.push(`${rel.duplicados} já lançados`);
+  if(rel.ignorados_entrada) partes.push(`${rel.ignorados_entrada} entradas ignoradas`);
+  if(rel.ignorados_fatura) partes.push(`${rel.ignorados_fatura} pagamentos de fatura ignorados`);
+  for(const p of rel.pagamentos_fatura) partes.push(`${dbr(p.data)} ${BRL(p.valor_cents)} para ${p.nome}: pagamento da fatura de ${dbr(p.vencimento)} (${BRL(p.total_cents)}), não será lançado`);
+  if(rel.fatura) partes.push(`fatura com vencimento em ${dbr(rel.fatura.vencimento)}: ${BRL(rel.fatura.total_cents)}`);
+  $('#ex-status').textContent=partes.join(' · ');
+  renderExtrato();
+}
+function renderExtrato(){
+  $('#ex-cat-todos').innerHTML='<option value="">categoria p/ as sem categoria…</option>'
+    + ESTADO.categorias.map(c=>`<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('');
+  exCorpo.innerHTML = EX.length ? EX.map((r,i)=>`
+    <tr data-i="${i}" class="${r.sel?'':'off'}">
+      <td><input type="checkbox" data-f="sel" ${r.sel?'checked':''} aria-label="Importar esta linha"></td>
+      <td class="dt num">${esc(dbr(r.data))}</td>
+      <td>${esc(r.nome)}${r.iof_cents?`<span class="pr-tag">+ IOF ${BRL(r.iof_cents)}</span>`:''}
+          ${r.sugerida&&!r.reincidencia?'<span class="pr-tag" title="definida pelo tipo do movimento">sugerida</span>':''}
+          ${perguntaHist(r)}</td>
+      <td class="r num">${BRL(r.valor_cents)}</td>
+      <td><select class="tbl-select" data-f="categoria">${opcoesCat(r.categoria)}</select></td>
+    </tr>`).join('')
+    : '<tr><td colspan="5" style="padding:18px;color:var(--ink-3)">Nenhum gasto novo neste arquivo.</td></tr>';
+  exResumo();
+}
+function exResumo(){
+  const sel=EX.filter(r=>r.sel), semCat=sel.filter(r=>!r.categoria).length;
+  const total=sel.reduce((a,r)=>a+r.valor_cents,0);
+  $('#ex-sim').hidden = !sel.some(r=>r.pergunta);
+  $('#ex-resumo').textContent = sel.length
+    ? `${sel.length} selecionado${sel.length>1?'s':''} · ${RS(total)}` + (semCat?` · ${semCat} sem categoria`:'')
+    : (exCriadas(EX_REL) ? 'só as assinaturas serão lançadas'
+       : EX_REL?.fatura?.nova ? 'só o total da fatura será guardado' : 'nada para importar');
+  const ok=$('#ex-ok');
+  ok.disabled = semCat>0 || (!sel.length && !exCriadas(EX_REL) && !EX_REL?.fatura?.nova);
+  ok.textContent = sel.length ? `importar ${sel.length}` : 'aplicar';
+  exCorpo.querySelectorAll('tr[data-i]').forEach(tr=>{
+    const r=EX[+tr.dataset.i];
+    tr.classList.toggle('off', !r.sel);
+    tr.querySelector('select').classList.toggle('sem', r.sel && !r.categoria);
+  });
+}
+exCorpo.addEventListener('change', e=>{
+  const tr=e.target.closest('tr[data-i]'); if(!tr) return;
+  const r=EX[+tr.dataset.i], f=e.target.dataset.f;
+  if(f==='sel') r.sel=e.target.checked;
+  else if(f==='categoria'){ r.categoria=e.target.value; if(r.pergunta){ r.pergunta=false; renderExtrato(); return; } }
+  exResumo();
+});
+exCorpo.addEventListener('click', e=>{
+  const b=e.target.closest('[data-hist]'); if(!b) return;
+  responderHist(EX, EX[+b.closest('tr').dataset.i], b.dataset.hist==='sim'); renderExtrato();
+});
+$('#ex-sim').addEventListener('click', ()=>{ simParaTodos(EX); renderExtrato(); });
+$('#ex-cat-todos').addEventListener('change', e=>{
+  const c=e.target.value; if(!c) return;
+  EX.forEach(r=>{ if(r.sel && !r.categoria){ r.categoria=c; r.pergunta=false; } });
+  renderExtrato();
+});
+$('#ex-ok').addEventListener('click', async ()=>{
+  const categorias={}, ignorar=[];
+  EX.forEach(r=>{ if(r.sel){ if(r.categoria) categorias[r.chave]=r.categoria; } else ignorar.push(r.chave); });
+  $('#ex-erro').textContent=''; $('#ex-ok').disabled=true;
+  let j;
+  try{ j=await exCorpoReq('/api/extrato/aplicar', {categorias, ignorar}); }catch{ j={ok:false,erro:'não deu para importar'}; }
+  if(!j.ok){ $('#ex-erro').textContent=j.erro||'erro'; exResumo(); return; }
+  ESTADO=j.estado; render(); fecharExtrato();
+  const r=j.relatorio, subs=exCriadas(r);
+  toast([r.inseridos?`${r.inseridos} gasto${r.inseridos>1?'s':''} lançado${r.inseridos>1?'s':''}`:'',
+         subs?`${subs} assinatura${subs>1?'s':''} lançada${subs>1?'s':''}`:''].filter(Boolean).join(' · ') || (r.fatura?.nova ? 'total da fatura guardado' : 'nada novo'));
+});
+$('#b-extrato').addEventListener('click', ()=>{ $('#ex-file').value=''; $('#ex-file').click(); });
+$('#ex-file').addEventListener('change', e=>lerExtrato(e.target.files[0]));
+
+const scrimCf=$('#scrim-conflito');
+function fecharConflito(){ scrimCf.classList.remove('open'); }
+scrimCf.addEventListener('click', e=>{ if(e.target===scrimCf) fecharConflito(); });
+async function enviarPrints(resolucao){
+  const itens=PR.filter(r=>r.sel && !prOculta(r)).map(r=>({data:r.data, nome:r.nome.trim(),
+    valor_cents:r.valor_cents, categoria:r.categoria}));
+  $('#pr-erro').textContent=''; $('#pr-ok').disabled=true;
+  let j;
+  try{
+    const r=await fetch('/api/print/confirmar',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({itens, mes:MES, resolucao})});
+    j=await r.json();
+  }catch{ j={ok:false,erro:'não deu para lançar'}; }
+  if(j.conflitos){
+    /* o servidor não gravou nada: a pessoa decide e o envio é repetido */
+    const n=j.conflitos.length;
+    $('#cf-texto').textContent = n===1
+      ? 'Já existe um lançamento com a mesma data e valor. O que fazer?'
+      : `${n} linhas têm a mesma data e valor de lançamentos que já existem. A escolha vale para todas.`;
+    $('#cf-lista').innerHTML = j.conflitos.map(c=>`
+      <tr><td class="dt num">${esc(dbr(c.data))}</td>
+          <td>${esc(c.nome)}<div style="color:var(--ink-4);font-size:var(--fs-mini)">já existe como: ${esc(c.existente)}</div></td>
+          <td class="r num">${RS(c.valor_cents)}</td></tr>`).join('');
+    scrimCf.classList.add('open');
+    prResumo();
+    return;
+  }
+  if(!j.ok){ $('#pr-erro').textContent=j.erro||'erro'; prResumo(); return; }
+  ESTADO=j.estado; render(); fecharConflito(); fecharPrints();
+  const sub=j.substituidos||0, novos=j.n-sub;
+  toast([novos?`${novos} lançado${novos>1?'s':''}`:'', sub?`${sub} substituído${sub>1?'s':''}`:''].filter(Boolean).join(' · '));
+}
+$('#pr-ok').addEventListener('click', ()=>enviarPrints(undefined));
+$('#cf-subs').addEventListener('click', ()=>{ fecharConflito(); enviarPrints('substituir'); });
+$('#cf-dup').addEventListener('click', ()=>{ fecharConflito(); enviarPrints('duplicar'); });
+$('#cf-cancela').addEventListener('click', fecharConflito);
+$('#b-prints').addEventListener('click', ()=>{ $('#pr-file').value=''; $('#pr-file').click(); });
+$('#pr-file').addEventListener('change', e=>lerPrints([...e.target.files]));
+
 /* ------------------------------------------------- lançamento rápido */
 const scrim=$('#scrim'), qa=$('#qa');
 function abrirQA(){ scrim.classList.add('open'); qa.value=''; $('#qa-erro').textContent='';
@@ -933,9 +1387,12 @@ function abrirQA(){ scrim.classList.add('open'); qa.value=''; $('#qa-erro').text
 function fecharQA(){ scrim.classList.remove('open'); qa.blur(); }
 scrim.addEventListener('click', e=>{ if(e.target===scrim) fecharQA(); });
 document.addEventListener('keydown', e=>{
-  if(e.key==='Escape'){ fecharQA(); fecharNovoMes(); fecharWallpaper(); }
+  if(e.key==='Escape'){
+    if(scrimCf.classList.contains('open')){ fecharConflito(); return; }
+    fecharQA(); fecharNovoMes(); fecharWallpaper(); fecharPrints(); fecharExtrato();
+  }
   else if(e.key==='a' && !scrim.classList.contains('open') && !scrimMes.classList.contains('open')
-          && !scrimWp.classList.contains('open')
+          && !scrimWp.classList.contains('open') && !scrimPr.classList.contains('open') && !scrimEx.classList.contains('open') && !scrimCf.classList.contains('open')
           && !['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName)){
     e.preventDefault(); abrirQA();
   }

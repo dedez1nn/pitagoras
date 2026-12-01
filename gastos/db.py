@@ -9,14 +9,14 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterator
 
 from . import ciclo as ciclo_mod
 from .config import DB_PATH, DIA_FECHAMENTO, garantir_dirs
 
-SCHEMA_VERSAO = 3
+SCHEMA_VERSAO = 4
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS categoria (
@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS ciclo (
     inicio             TEXT NOT NULL,
     fim                TEXT NOT NULL,
     recebimento_cents  INTEGER NOT NULL DEFAULT 0,
-    fechado            INTEGER NOT NULL DEFAULT 0
+    fechado            INTEGER NOT NULL DEFAULT 0,
+    conta_inicio       TEXT
 );
 
 CREATE TABLE IF NOT EXISTS orcamento (
@@ -76,7 +77,8 @@ CREATE TABLE IF NOT EXISTS lancamento (
     assinatura_id  INTEGER REFERENCES assinatura(id),
     parcelamento_id INTEGER REFERENCES parcelamento(id),
     parcela_num    INTEGER,
-    criado_em      TEXT NOT NULL
+    criado_em      TEXT NOT NULL,
+    meio           TEXT NOT NULL DEFAULT 'conta'
 );
 
 CREATE INDEX IF NOT EXISTS ix_lanc_ciclo ON lancamento(ciclo_id);
@@ -94,6 +96,14 @@ CREATE TABLE IF NOT EXISTS indicador (
 CREATE TABLE IF NOT EXISTS config (
     chave TEXT PRIMARY KEY,
     valor TEXT NOT NULL
+);
+
+-- total de cada fatura do cartão importada, para reconhecer o pagamento dela
+-- no extrato da conta. `ate` é a compra mais recente do arquivo que deu o total.
+CREATE TABLE IF NOT EXISTS fatura (
+    vencimento  TEXT PRIMARY KEY,
+    total_cents INTEGER NOT NULL,
+    ate         TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS resgate (
@@ -155,6 +165,22 @@ def migrar(con: sqlite3.Connection) -> None:
         if "investida" not in colunas:
             con.execute("ALTER TABLE parcelamento ADD COLUMN investida INTEGER NOT NULL DEFAULT 0")
         versao = 3
+
+    if versao < 4:
+        # meio (conta | cartao) e conta_inicio (data do recebimento) não
+        # existiam antes da v4. Lançamento de assinatura ou parcelamento já era
+        # do cartão; o resto fica como conta e o importador corrige o que for
+        # do Nubank (ver reclassificar_meio).
+        colunas = {r["name"] for r in con.execute("PRAGMA table_info(lancamento)")}
+        if "meio" not in colunas:
+            con.execute("ALTER TABLE lancamento ADD COLUMN meio TEXT NOT NULL DEFAULT 'conta'")
+            con.execute("""UPDATE lancamento SET meio = 'cartao'
+                           WHERE assinatura_id IS NOT NULL OR parcelamento_id IS NOT NULL
+                              OR origem IN ('assinatura', 'parcelamento', 'import')""")
+        colunas = {r["name"] for r in con.execute("PRAGMA table_info(ciclo)")}
+        if "conta_inicio" not in colunas:
+            con.execute("ALTER TABLE ciclo ADD COLUMN conta_inicio TEXT")
+        versao = 4
 
     con.execute(
         """INSERT INTO config (chave, valor) VALUES ('schema_versao', ?)
@@ -227,20 +253,12 @@ def criar_mes(
     return mes_id
 
 
-def garantir_mes_para_data(con: sqlite3.Connection, d: date) -> sqlite3.Row:
-    """Devolve o mês da data, criando-o se preciso — herdando o orçamento
-    anterior e lançando assinaturas/parcelamentos, exatamente como
-    `gastos mes novo`. Sem isso, um `gastos add` batendo num mês inédito
-    criava o mês "pelado", sem as recorrentes."""
-    achado = mes_para_data(con, d)
-    if achado:
-        return achado
-
-    rotulo = ciclo_mod.rotulo_para_data(d, DIA_FECHAMENTO)
+def garantir_mes_por_rotulo(con: sqlite3.Connection, rotulo: str) -> sqlite3.Row:
+    """Devolve o mês pelo rótulo, criando-o se preciso, herdando o orçamento
+    anterior e lançando assinaturas/parcelamentos, como `gastos mes novo`."""
     existente = obter_mes(con, rotulo)
     if existente:
         return existente
-
     ultimo = con.execute(
         "SELECT recebimento_cents FROM ciclo ORDER BY fim DESC LIMIT 1"
     ).fetchone()
@@ -250,6 +268,104 @@ def garantir_mes_para_data(con: sqlite3.Connection, d: date) -> sqlite3.Row:
     lancar_assinaturas(con, mes_id, inicio)
     lancar_parcelamentos(con, mes_id, inicio)
     return novo  # type: ignore[return-value]
+
+
+def garantir_mes_para_data(con: sqlite3.Connection, d: date) -> sqlite3.Row:
+    """Mês da FATURA que contém a data (meio = cartão). Sem ele, um
+    `gastos add` batendo num mês inédito criava o mês "pelado"."""
+    achado = mes_para_data(con, d)
+    if achado:
+        return achado
+    return garantir_mes_por_rotulo(con, ciclo_mod.rotulo_para_data(d, DIA_FECHAMENTO))
+
+
+# ---------------------------------------------------- mês da conta (saldo)
+#
+# Gasto de débito/Pix sai do saldo na hora, então conta no mês do calendário
+# (ou a partir do dia em que o recebimento caiu). Só o cartão segue a fatura
+# (fecha dia 18) e é pago no mês seguinte.
+
+MEIOS = ("conta", "cartao")
+
+
+def _ano_mes(rotulo: str) -> tuple[int, int]:
+    return ciclo_mod.parse_rotulo(rotulo)
+
+
+def conta_inicio(mes: sqlite3.Row) -> date:
+    """Primeiro dia do mês da conta: a data do recebimento, se informada,
+    senão o dia 1 do mês do rótulo."""
+    if mes["conta_inicio"]:
+        return date.fromisoformat(mes["conta_inicio"])
+    ano, m = _ano_mes(mes["rotulo"])
+    return date(ano, m, 1)
+
+
+def _conta_inicio_rotulo(con: sqlite3.Connection, rotulo: str) -> date:
+    existente = obter_mes(con, rotulo)
+    if existente:
+        return conta_inicio(existente)
+    ano, m = _ano_mes(rotulo)
+    return date(ano, m, 1)
+
+
+def intervalo_conta(con: sqlite3.Connection, mes: sqlite3.Row) -> tuple[date, date]:
+    """(início, fim) do mês da conta: vai até o dia anterior ao início do mês
+    seguinte (o próximo recebimento, se já informado)."""
+    ini = conta_inicio(mes)
+    prox = _conta_inicio_rotulo(con, ciclo_mod.proximo_rotulo(mes["rotulo"]))
+    return ini, prox - timedelta(days=1)
+
+
+def garantir_mes_conta_para_data(con: sqlite3.Connection, d: date) -> sqlite3.Row:
+    """Mês cujo período da CONTA contém a data (meio = conta)."""
+    ano, m = d.year, d.month
+    atual = ciclo_mod.rotulo_de(ano, m)
+    ant = ciclo_mod.rotulo_de(ano - 1, 12) if m == 1 else ciclo_mod.rotulo_de(ano, m - 1)
+    prox = ciclo_mod.proximo_rotulo(atual)
+    escolhido = ant
+    for r in (ant, atual, prox):
+        if _conta_inicio_rotulo(con, r) <= d:
+            escolhido = r
+    return garantir_mes_por_rotulo(con, escolhido)
+
+
+def mes_para_lancamento(con: sqlite3.Connection, d: date, meio: str) -> sqlite3.Row:
+    if meio not in MEIOS:
+        raise ValueError(f"meio inválido: {meio!r} (use conta ou cartao)")
+    return (garantir_mes_conta_para_data(con, d) if meio == "conta"
+            else garantir_mes_para_data(con, d))
+
+
+def definir_recebimento_data(con: sqlite3.Connection, mes_id: int, d: date | None) -> int:
+    """Define a data em que o recebimento caiu (início do mês da conta) e
+    realoca os lançamentos da conta. Devolve quantos mudaram de mês."""
+    con.execute("UPDATE ciclo SET conta_inicio = ? WHERE id = ?",
+                (d.isoformat() if d else None, mes_id))
+    return reatribuir_ciclos(con)
+
+
+def reatribuir_ciclos(con: sqlite3.Connection) -> int:
+    """Recalcula o mês dos lançamentos da conta pela data. Não cria mês antes
+    do primeiro existente (histórico importado fica onde estava)."""
+    primeiro = con.execute("SELECT MIN(inicio) AS i FROM ciclo").fetchone()["i"]
+    mudou = 0
+    for l in con.execute(
+            "SELECT id, data, ciclo_id FROM lancamento WHERE meio = 'conta'").fetchall():
+        d = date.fromisoformat(l["data"])
+        if primeiro and l["data"] < primeiro:
+            continue
+        alvo = garantir_mes_conta_para_data(con, d)
+        if alvo["id"] != l["ciclo_id"]:
+            con.execute("UPDATE lancamento SET ciclo_id = ? WHERE id = ?", (alvo["id"], l["id"]))
+            mudou += 1
+    return mudou
+
+
+def mes_do_lancamento(con: sqlite3.Connection, lanc_id: int) -> sqlite3.Row | None:
+    return con.execute(
+        "SELECT c.* FROM ciclo c JOIN lancamento l ON l.ciclo_id = c.id WHERE l.id = ?",
+        (lanc_id,)).fetchone()
 
 
 def listar_meses(con: sqlite3.Connection) -> list[sqlite3.Row]:
@@ -288,15 +404,16 @@ def inserir_lancamento(
     iof_cents: int = 0,
     origem: str = "manual",
     assinatura_id: int | None = None,
+    meio: str = "conta",
 ) -> int:
-    m = garantir_mes_para_data(con, d)
+    m = mes_para_lancamento(con, d, meio)
     cur = con.execute(
         """INSERT INTO lancamento
            (ciclo_id, data, nome, categoria_id, valor_cents, iof_cents,
-            origem, assinatura_id, criado_em)
-           VALUES (?,?,?,?,?,?,?,?,?)""",
+            origem, assinatura_id, criado_em, meio)
+           VALUES (?,?,?,?,?,?,?,?,?,?)""",
         (m["id"], d.isoformat(), nome, categoria_id, valor_cents, iof_cents,
-         origem, assinatura_id, datetime.now().isoformat(timespec="seconds")),
+         origem, assinatura_id, datetime.now().isoformat(timespec="seconds"), meio),
     )
     return int(cur.lastrowid)
 
@@ -316,6 +433,20 @@ def listar_lancamentos(
 
 def remover_lancamento(con: sqlite3.Connection, lanc_id: int) -> bool:
     return con.execute("DELETE FROM lancamento WHERE id = ?", (lanc_id,)).rowcount > 0
+
+
+def atualizar_lancamento(
+    con: sqlite3.Connection,
+    lanc_id: int,
+    nome: str,
+    categoria_id: str,
+    valor_cents: int,
+) -> bool:
+    cur = con.execute(
+        "UPDATE lancamento SET nome = ?, categoria_id = ?, valor_cents = ? WHERE id = ?",
+        (nome, categoria_id, valor_cents, lanc_id),
+    )
+    return cur.rowcount > 0
 
 
 # ------------------------------------------------------------ agregações
@@ -524,8 +655,8 @@ def lancar_assinaturas(con: sqlite3.Connection, mes_id: int, quando: date) -> li
         cur = con.execute(
             """INSERT INTO lancamento
                (ciclo_id, data, nome, categoria_id, valor_cents, iof_cents,
-                origem, assinatura_id, criado_em)
-               VALUES (?,?,?,?,?,?,'assinatura',?,?)""",
+                origem, assinatura_id, criado_em, meio)
+               VALUES (?,?,?,?,?,?,'assinatura',?,?,'cartao')""",
             (mes_id, quando.isoformat(), a["nome"], a["categoria_id"],
              a["valor_cents"], a["iof_cents"], a["id"],
              datetime.now().isoformat(timespec="seconds")),
@@ -595,8 +726,8 @@ def registrar_parcelamento(
         cur = con.execute(
             """INSERT INTO lancamento
                (ciclo_id, data, nome, categoria_id, valor_cents, iof_cents,
-                origem, parcelamento_id, parcela_num, criado_em)
-               VALUES (?,?,?,?,?,?,'parcelamento',?,?,?)""",
+                origem, parcelamento_id, parcela_num, criado_em, meio)
+               VALUES (?,?,?,?,?,?,'parcelamento',?,?,?,'cartao')""",
             (m["id"], quando.isoformat(), nome, categoria_id, valor_cents, iof_cents,
              parc_id, i, datetime.now().isoformat(timespec="seconds")),
         )
@@ -655,8 +786,8 @@ def lancar_parcelamentos(con: sqlite3.Connection, mes_id: int, quando: date) -> 
         cur = con.execute(
             """INSERT INTO lancamento
                (ciclo_id, data, nome, categoria_id, valor_cents, iof_cents,
-                origem, parcelamento_id, parcela_num, criado_em)
-               VALUES (?,?,?,?,?,?,'parcelamento',?,?,?)""",
+                origem, parcelamento_id, parcela_num, criado_em, meio)
+               VALUES (?,?,?,?,?,?,'parcelamento',?,?,?,'cartao')""",
             (mes_id, quando.isoformat(), p["nome"], p["categoria_id"],
              p["valor_cents"], p["iof_cents"], p["id"], num,
              datetime.now().isoformat(timespec="seconds")),

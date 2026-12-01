@@ -36,6 +36,7 @@ class Lancamento:
     iof_cents: int = 0
     inferida: bool = False   # categoria veio do histórico, não do texto
     data_explicita: bool = False   # a data veio da linha, não do padrão "hoje"
+    meio: str = "conta"            # "conta" (débito/Pix) ou "cartao" (palavra `cartao` na linha)
 
     @property
     def completo(self) -> bool:
@@ -66,6 +67,7 @@ def parse_linha(
     categoria: str | None = None
     quando = hoje
     data_explicita = False
+    meio = "conta"
     nome_partes: list[str] = []
 
     for tok in tokens:
@@ -89,6 +91,10 @@ def parse_linha(
                 pass
 
         chave = _slug(tok)
+        if chave == "cartao":
+            meio = "cartao"
+            continue
+
         if categoria is None and chave in categorias:
             categoria = categorias[chave]
             continue
@@ -121,7 +127,7 @@ def parse_linha(
         if palpite:
             categoria, inferida = palpite, True
 
-    return Lancamento(nome, valor_cents, categoria, quando, iof_cents, inferida, data_explicita)
+    return Lancamento(nome, valor_cents, categoria, quando, iof_cents, inferida, data_explicita, meio)
 
 
 def mapa_categorias(categorias) -> dict[str, str]:

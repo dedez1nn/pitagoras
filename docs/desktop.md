@@ -275,3 +275,22 @@ aceita classe dinâmica.
 
 O `@keyframes` do GTK 3 não aceita lista de porcentagens (`0%, 100% {}`):
 derrubou a Waybar inteira no primeiro teste. Use um bloco por passo.
+
+## Importar prints do extrato (painel)
+
+Botão **📷 prints** no cabeçalho do painel: escolha um ou vários prints do
+extrato do app do banco (tema escuro, lista de transações). Cada print passa por
+ImageMagick e tesseract, os prints em sequência são juntados (a sobreposição entre
+um e o seguinte é descartada) e o painel mostra uma tabela para revisar. Você
+preenche a categoria de cada gasto marcado e confirma; nada é lançado antes disso.
+
+- Só saídas vêm marcadas. Entradas e aplicações ficam escondidas ("só gastos").
+- "já lançado?" avisa quando o banco já tem um lançamento com a mesma data e valor.
+  Linhas assim vêm desmarcadas. Se você marcar uma e confirmar, abre uma caixa:
+  **substituir** (atualiza nome, categoria e valor do lançamento que já existe),
+  **lançar duplicado** (cria outro igual) ou cancelar. A escolha vale para todas as
+  linhas em conflito daquele envio, e nada é gravado antes de você escolher.
+- Data tracejada: o dia ficou fora do print e foi deduzido do print anterior.
+- Nome, data e valor são editáveis, porque o OCR erra. Ordem dos prints: pelo nome do arquivo.
+- Precisa de `tesseract` e `imagemagick` instalados; o resto do painel não depende deles.
+- Os lançamentos entram com `origem = 'print'`.

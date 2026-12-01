@@ -11,7 +11,10 @@ escolha explícita, não o padrão.
 
 from __future__ import annotations
 
+import base64
 import json
+import subprocess
+import tempfile
 import threading
 import webbrowser
 from datetime import date
@@ -20,7 +23,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import ciclo as ciclo_mod
-from . import db, indicadores, juros
+from . import csv_import, db, indicadores, juros, print_import
 from .config import DIA_FECHAMENTO, DIA_VENCIMENTO, PORTA_PAINEL, WALLPAPERS_DIR, WALLPAPER_ESCOLHIDO
 from .money import parse as parse_money
 from .parser import mapa_categorias, parse_linha
@@ -264,9 +267,111 @@ class Handler(BaseHTTPRequestHandler):
                 if not any(c["id"] == cat for c in cats):
                     return self._json({"ok": False, "erro": f"categoria desconhecida: {cat}"}, 400)
 
-                novo = db.inserir_lancamento(con, quando, nome, cat, valor, iof)
-                m = db.mes_para_data(con, quando)
+                meio = "cartao" if str(dados.get("meio") or "") in ("cartao", "cartão") else "conta"
+                novo = db.inserir_lancamento(con, quando, nome, cat, valor, iof, meio=meio)
+                m = db.mes_do_lancamento(con, novo)
                 return self._json({"ok": True, "id": novo, "estado": _estado(con, m["rotulo"] if m else None)})
+
+        # ---- importar extrato/fatura (.csv ou .pdf): primeiro lê sem gravar, o
+        # painel mostra uma caixa para escolher a categoria de cada gasto, e só
+        # então o /aplicar grava.
+        if u.path in ("/api/extrato/ler", "/api/extrato/aplicar"):
+            try:
+                bruto = base64.b64decode(dados.get("dados") or "", validate=False)
+            except (ValueError, TypeError):
+                bruto = b""
+            sufixo = Path(str(dados.get("nome") or "")).suffix.lower()
+            if not bruto or sufixo not in {".csv", ".pdf"}:
+                return self._json({"ok": False, "erro": "escolha um extrato .csv ou .pdf"}, 400)
+            aplicar = u.path.endswith("/aplicar")
+            cats = {str(k): str(v) for k, v in (dados.get("categorias") or {}).items() if v}
+            pular = {str(c) for c in (dados.get("ignorar") or [])}
+            with tempfile.TemporaryDirectory(prefix="pitagoras-extrato-") as tmp:
+                arq = Path(tmp) / f"extrato{sufixo}"
+                arq.write_bytes(bruto)
+                with db.sessao() as con:
+                    validas = {c["id"] for c in db.listar_categorias(con)}
+                    if any(v not in validas for v in cats.values()):
+                        return self._json({"ok": False, "erro": "categoria desconhecida"}, 400)
+                    try:
+                        rel = csv_import.importar(con, arq, categorias=cats, ignorar=pular)
+                    except csv_import.FormatoDesconhecido as e:
+                        return self._json({"ok": False, "erro": str(e)}, 400)
+                    except (subprocess.SubprocessError, OSError):
+                        return self._json({"ok": False, "erro": "não consegui ler esse arquivo"}, 422)
+                    if not aplicar:
+                        con.rollback()   # só leitura: nada fica gravado
+                        return self._json({"ok": True, "relatorio": vars(rel)})
+                    return self._json({"ok": True, "relatorio": vars(rel),
+                                       "estado": _estado(con, dados.get("mes") or None)})
+
+        # ---- importar prints do extrato (OCR). Nada grava até o /confirmar.
+        if u.path == "/api/print/ler":
+            try:
+                bruto = base64.b64decode(dados.get("imagem") or "", validate=False)
+            except (ValueError, TypeError):
+                bruto = b""
+            if not bruto:
+                return self._json({"ok": False, "erro": "imagem vazia"}, 400)
+            sufixo = Path(str(dados.get("nome") or "")).suffix.lower()
+            if sufixo not in {".png", ".jpg", ".jpeg", ".webp"}:
+                sufixo = ".png"
+            try:
+                itens = print_import.parse_texto(print_import.ler_imagem(bruto, sufixo))
+            except print_import.OcrIndisponivel as e:
+                return self._json({"ok": False, "erro": str(e)}, 503)
+            except (subprocess.SubprocessError, OSError):
+                return self._json({"ok": False, "erro": "não consegui ler essa imagem"}, 422)
+            return self._json({"ok": True, "itens": itens})
+
+        if u.path == "/api/print/mesclar":
+            listas = dados.get("listas")
+            if not isinstance(listas, list):
+                return self._json({"ok": False, "erro": "faltou a lista de prints"}, 400)
+            with db.sessao() as con:
+                itens = print_import.marcar_duplicados(con, print_import.mesclar(listas))
+            return self._json({"ok": True, "itens": itens})
+
+        if u.path == "/api/print/confirmar":
+            linhas = dados.get("itens")
+            if not isinstance(linhas, list) or not linhas:
+                return self._json({"ok": False, "erro": "nenhum gasto para lançar"}, 400)
+            with db.sessao() as con:
+                validas = {c["id"] for c in db.listar_categorias(con)}
+                prontos = []
+                for n, it in enumerate(linhas, 1):
+                    try:
+                        quando = date.fromisoformat(str(it["data"]))
+                        nome = str(it["nome"]).strip()
+                        valor = int(it["valor_cents"])
+                        cat = str(it["categoria"])
+                    except (KeyError, ValueError, TypeError):
+                        return self._json({"ok": False, "erro": f"linha {n}: data, nome ou valor inválido"}, 400)
+                    if not nome or valor <= 0:
+                        return self._json({"ok": False, "erro": f"linha {n}: nome e valor são obrigatórios"}, 400)
+                    if cat not in validas:
+                        return self._json({"ok": False, "erro": f"linha {n}: escolha a categoria"}, 400)
+                    prontos.append({"data": quando.isoformat(), "nome": nome,
+                                    "categoria": cat, "valor_cents": valor})
+                # Mesma data e valor já no banco: pergunta antes de lançar.
+                conflitos = print_import.achar_conflitos(con, prontos)
+                resolucao = dados.get("resolucao")
+                if conflitos and resolucao not in ("substituir", "duplicar"):
+                    return self._json({"ok": False, "conflitos": [
+                        {"indice": n, "data": prontos[n]["data"], "valor_cents": prontos[n]["valor_cents"],
+                         "nome": prontos[n]["nome"], "existente": c["nome"]}
+                        for n, c in conflitos.items()]}, 409)
+                substituidos = 0
+                for n, it in enumerate(prontos):
+                    if n in conflitos and resolucao == "substituir":
+                        db.atualizar_lancamento(con, conflitos[n]["id"], it["nome"],
+                                                it["categoria"], it["valor_cents"])
+                        substituidos += 1
+                    else:
+                        db.inserir_lancamento(con, date.fromisoformat(it["data"]), it["nome"],
+                                              it["categoria"], it["valor_cents"], origem="print")
+                return self._json({"ok": True, "n": len(prontos), "substituidos": substituidos,
+                                   "estado": _estado(con, dados.get("mes") or None)})
 
         if u.path == "/api/mes":
             with db.sessao() as con:
@@ -354,6 +459,33 @@ class Handler(BaseHTTPRequestHandler):
             WALLPAPER_ESCOLHIDO.parent.mkdir(parents=True, exist_ok=True)
             WALLPAPER_ESCOLHIDO.write_text(arquivo)
             return self._json({"ok": True, "escolhido": arquivo})
+
+        self.send_error(404)
+
+    # -------------------------------------------------------------- PUT
+    def do_PUT(self) -> None:
+        u = urlparse(self.path)
+        if u.path.startswith("/api/lancamento/"):
+            try:
+                lid = int(u.path.rsplit("/", 1)[1])
+            except ValueError:
+                return self._json({"ok": False, "erro": "id inválido"}, 400)
+            dados = self._corpo_json()
+            with db.sessao() as con:
+                cats = db.listar_categorias(con)
+                try:
+                    nome = str(dados["nome"]).strip()
+                    valor = parse_money(dados["valor"])
+                    cat = str(dados["categoria"])
+                except (KeyError, ValueError) as e:
+                    return self._json({"ok": False, "erro": f"campo inválido: {e}"}, 400)
+                if not nome:
+                    return self._json({"ok": False, "erro": "informe o nome"}, 400)
+                if not any(c["id"] == cat for c in cats):
+                    return self._json({"ok": False, "erro": f"categoria desconhecida: {cat}"}, 400)
+                if not db.atualizar_lancamento(con, lid, nome, cat, valor):
+                    return self._json({"ok": False, "erro": "não encontrado"}, 404)
+                return self._json({"ok": True, "estado": _estado(con)})
 
         self.send_error(404)
 

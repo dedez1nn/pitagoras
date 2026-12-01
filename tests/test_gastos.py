@@ -259,6 +259,21 @@ class TestImportacaoCsv(unittest.TestCase):
         self.assertEqual(formato, "nubank")
         self.assertEqual(len(movimentos), 4)
 
+    def test_pdf_inter_le_gasto_e_ignora_pix_para_nubank(self):
+        texto = (
+            ' 15 de Março de 2026 Saldo do dia: R$ 100,00   Valor   Saldo por transação\n'
+            ' Compra no debito: "No estabelecimento loja teste"   -R$ 9,00   R$ 400,00\n'
+            ' Pix enviado: "Cp :18236120-Titular Teste"   -R$ 300,00   R$ 100,00\n'
+            ' Resgate: "CDB BANCO EXEMPLO S A"   R$ 50,00   R$ 150,00\n'
+        )
+        movs = csv_import._ler_inter_pdf(texto)
+        self.assertEqual(len(movs), 3)
+        self.assertEqual(movs[0].nome, "Loja Teste")
+        self.assertEqual(movs[0].valor_cents, -900)
+        gastos, ign = csv_import.extrair_gastos(movs)
+        self.assertEqual([g.nome for g in gastos], ["Loja Teste"])
+        self.assertEqual(ign, {"entradas": 1, "fatura": 1})
+
     def test_formato_desconhecido_e_rejeitado(self):
         ruim = Path(self.tmp.name) / "lixo.csv"
         ruim.write_text("coluna_a,coluna_b\n1,2\n", encoding="utf-8")
@@ -291,6 +306,56 @@ class TestImportacaoCsv(unittest.TestCase):
 
             total = con.execute("SELECT COUNT(*) n FROM lancamento").fetchone()["n"]
             self.assertEqual(total, 1)
+
+    def _extrato(self, *linhas):
+        arq = Path(self.tmp.name) / "e.csv"
+        arq.write_text("Data Lançamento;Histórico;Descrição;Valor;Saldo\n" + "".join(
+            f"{d};Compra no débito;{nome};-{valor};0,00\n" for d, nome, valor in linhas), encoding="utf-8")
+        return arq
+
+    def _todos(self, con):
+        return [tuple(r) for r in con.execute("SELECT * FROM lancamento ORDER BY id")]
+
+    def test_mesma_data_e_valor_com_outro_nome_e_repetido(self):
+        arq = self._extrato(("05/11/2026", "Bar Do Zé        Cidade    Bra", "13,00"))
+        with db.sessao(self.caminho) as con:
+            db.inserir_lancamento(con, date(2026, 11, 5), "bar", "lazer", 1300)
+            antes = self._todos(con)
+            rel = csv_import.importar(con, arq)
+            self.assertEqual((rel.inseridos, rel.duplicados), (0, 1))
+            self.assertEqual(self._todos(con), antes)
+
+    def test_casamento_e_um_para_um(self):
+        arq = self._extrato(*[("05/11/2026", "Bar", "13,00")] * 3)
+        with db.sessao(self.caminho) as con:
+            db.inserir_lancamento(con, date(2026, 11, 5), "bar", "lazer", 1300)
+            rel = csv_import.importar(con, arq)
+            self.assertEqual((rel.inseridos, rel.duplicados), (2, 1))
+            rel2 = csv_import.importar(con, arq)
+            self.assertEqual((rel2.inseridos, rel2.duplicados), (0, 3))
+
+    def test_nome_igual_tem_preferencia_no_casamento(self):
+        arq = self._extrato(("05/11/2026", "Padaria", "20,00"), ("05/11/2026", "Cinema", "20,00"))
+        with db.sessao(self.caminho) as con:
+            db.inserir_lancamento(con, date(2026, 11, 5), "Cinema", "lazer", 2000)
+            rel = csv_import.importar(con, arq)
+            self.assertEqual([i["nome"] for i in rel.sem_categoria], ["Padaria"])
+
+    def test_linhas_iguais_podem_ser_ignoradas_uma_a_uma(self):
+        arq = self._extrato(*[("05/11/2026", "Bar", "13,00")] * 2)
+        with db.sessao(self.caminho) as con:
+            db.inserir_lancamento(con, date(2026, 11, 1), "Bar", "lazer", 500)
+            rel = csv_import.importar(con, arq)
+            con.rollback()
+            chaves = [i["chave"] for i in rel.novos]
+            self.assertEqual(len(set(chaves)), 2)
+
+    def test_extrato_de_outro_meio_nao_conta_como_repetido(self):
+        arq = self._extrato(("05/11/2026", "Bar", "13,00"))
+        with db.sessao(self.caminho) as con:
+            db.inserir_lancamento(con, date(2026, 11, 5), "Bar", "lazer", 1300,
+                                  origem="extrato", meio="cartao")
+            self.assertEqual(csv_import.importar(con, arq).inseridos, 1)
 
     def test_categoria_e_sugerida_pelo_historico(self):
         with db.sessao(self.caminho) as con:

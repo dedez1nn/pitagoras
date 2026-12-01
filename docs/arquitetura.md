@@ -11,6 +11,23 @@ lançamentos antigos, ajustar o texto do período e reescrever as referências
 cruzadas na aba Resumo. Aqui é `pitagoras mes novo Set-26`, que herda o
 orçamento do mês anterior e já lança as assinaturas recorrentes.
 
+## Conta e cartão contam em períodos diferentes
+
+Cada lançamento tem um `meio`: `conta` (débito e Pix, sai do saldo na hora) ou
+`cartao` (assinaturas, parcelas e a fatura do Nubank).
+
+- **Conta:** conta no mês do calendário, ou a partir do dia em que o
+  recebimento caiu (`pitagoras mes recebimento Nov-26 --data 05/11`). O mês da
+  conta vai até o dia anterior ao próximo recebimento.
+- **Cartão:** conta na fatura (fecha dia 18). A fatura que fecha em novembro
+  entra em Nov-26, e é paga no mês seguinte.
+
+O importador define o meio pela origem do arquivo: fatura do Nubank é cartão,
+extrato do Inter é conta. No `add`, a palavra `cartao` na linha marca o
+lançamento como cartão (`pitagoras add loja 50 lazer cartao`); sem ela, é conta.
+Como o mês de cada lançamento é decidido na hora de gravar, os totais por mês
+não mudaram: continuam somando por `ciclo_id`.
+
 ## Camadas
 
 ```
@@ -176,3 +193,75 @@ documento, que num painel viram desperdício de tela.
 
 Escuta só em `127.0.0.1`. São dados financeiros; expor na rede tem que ser uma
 escolha explícita.
+
+## Fatura do cartão: assinatura x gasto
+
+`pitagoras importar fatura.csv` aceita a fatura do cartão Nubank (`date,title,amount`).
+Cada linha é classificada por `gastos/classificar.py` antes de virar lançamento:
+
+| Tipo | Regra | O que acontece |
+|---|---|---|
+| assinatura | o título contém o nome de uma assinatura cadastrada (sem acento, espaço ou pontuação; nome com menos de 4 letras é ignorado) | **concilia** com o lançamento do mês, em vez de criar outro. Lançamento que já existia não é alterado: a diferença de dia, valor ou IOF só aparece no relatório. Se o mês não tinha o lançamento, ele é criado com os dados reais |
+| parcela | `... - Parcela n/m` | não importa: compra parcelada não é gasto novo (cadastre com `pitagoras parcelamento`) |
+| IOF | `IOF de compra internacional` | anexado à compra do mesmo dia cujo valor é ~3,5% dele |
+| pagamento | `Pagamento recebido` | ignorado |
+| gasto | o resto | lançado, com categoria sugerida pelo histórico; sem sugestão, fica na lista "sem categoria" |
+
+Assinatura cadastrada sem cobrança na fatura é listada como tal e continua com o valor
+cadastrado. `--simular` mostra tudo isso sem gravar nada. Uma segunda cobrança da mesma
+assinatura no mesmo mês vira gasto comum.
+
+### Repetidos
+
+Vale para qualquer extrato (`.csv` ou `.pdf`). A importação só insere, nunca altera um
+lançamento que já existia.
+
+- Um movimento é repetido quando já há um lançamento com a **mesma data e valor**, mesmo
+  com outro nome (print, PDF, CSV e `add` escrevem o mesmo lugar de jeitos diferentes).
+- O casamento é **um para um**: duas compras iguais no mesmo dia pedem dois lançamentos.
+  Quando há mais de um candidato, o de nome igual tem preferência.
+- Compra no cartão não casa com lançamento vindo do extrato da conta, e vice-versa.
+  Lançamento à mão ou de print casa com os dois.
+- Data diferente não casa. Um lançamento à mão com data aproximada não é reconhecido,
+  então confira com `--simular` ao importar um período que foi lançado à mão.
+
+### Pagamento da fatura na conta
+
+O pagamento da fatura não é gasto: as compras já foram lançadas uma a uma. No PDF do
+Inter e no extrato da conta Nubank o próprio texto identifica o pagamento. No CSV do
+Inter ele é só um Pix com o nome do titular, então é reconhecido pelo valor:
+
+1. importar a fatura do cartão guarda o total dela (tabela `fatura`);
+2. ao importar a conta, um Pix entre 10 dias antes e 7 dias depois do vencimento, com
+   valor a até 1% do total (mínimo de R$ 5,00), é tratado como o pagamento.
+
+É no máximo um Pix por fatura (o de valor mais próximo), e o relatório sempre mostra
+qual foi, para lançar à mão se for um gasto de verdade. Importe a fatura **antes** do
+extrato da conta. Pagamento dividido em dois ou mais Pix não é reconhecido.
+
+### Nomes que já apareceram
+
+`gastos/reincidencia.py` compara o nome de cada gasto novo com o histórico, ignorando
+acento, caixa, espaço, pontuação e o "Bra" do fim, e aceitando que um nome seja o começo
+do outro (a partir de 6 caracteres). A categoria proposta é a mais usada para aquele nome.
+
+Antes de usar, pergunta: "«nome» encontrado. Deseja adicionar na mesma categoria?"
+
+- **CLI:** uma pergunta por nome no `pitagoras importar`. Responder "não" permite trocar a
+  categoria ou deixar de lançar. Sem terminal, com `--json`, `--simular` ou
+  `--sem-perguntar` não há pergunta.
+- **Painel:** botões sim e não na linha, nas caixas de extrato e de prints, mais "sim para
+  todos os encontrados". O botão de confirmar espera todas as respostas.
+
+O `pitagoras add` continua inferindo a categoria sem perguntar.
+
+### Importar extrato pelo painel
+
+O botão **📥 extrato** do painel aceita `.csv` ou `.pdf` (Inter, Nubank conta e cartão). O
+arquivo é lido sem gravar nada (`/api/extrato/ler`, com rollback) e abre uma caixa com
+rolagem listando todos os gastos que entrariam, só com data, nome e valor. A categoria
+que o histórico sugeriu já vem preenchida (com a tag "sugerida"); as demais ficam em
+branco e o botão só habilita quando todas as linhas marcadas têm categoria. Dá para
+desmarcar linhas. Ao confirmar (`/api/extrato/aplicar`) o arquivo é reenviado com as
+categorias escolhidas e as linhas puladas. As assinaturas da fatura são conciliadas na
+mesma hora.

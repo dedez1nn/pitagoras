@@ -139,6 +139,7 @@ pitagoras parcelamento registrar tv 320 10   # decidiu: materializa as 10 parcel
 pitagoras indicadores                # CDI, Selic e IPCA do Banco Central
 
 pitagoras importar extrato.csv       # extrato do Inter ou do Nubank, sem flag
+pitagoras importar extrato.pdf       # idem em PDF (precisa do `pdftotext`, do poppler)
 pitagoras exportar planilha-nova.ods
 pitagoras painel
 ```
