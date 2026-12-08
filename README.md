@@ -111,7 +111,7 @@ pra entender por que o núcleo e as integrações ambiente foram separados.
 | **CLI** | qualquer um | tudo, inclusive o que as outras superfícies chamam por baixo |
 | **Painel** (`pitagoras painel`, ou clicando em "Pitágoras" no menu) | qualquer um | histórico, gráficos, edição — janela dedicada do navegador |
 | **Waybar** | Linux + Waybar (opcional) | pílula com o total do mês, colorida por estado; clique abre o painel, direito lança |
-| **Rofi** (`Super+X`) | Linux + Hyprland (opcional) | lançamento em uma linha: `ifood 40,69 lazer` |
+| **Rofi** (`Super+X`) | Linux + Hyprland (opcional) | lançamento em uma linha: `lanchonete 23,45 lazer` |
 
 O painel entra no tiling do Hyprland como qualquer outra janela (só quando a
 integração Waybar está instalada). Para abri-lo flutuante e centrado, estilo
@@ -120,29 +120,57 @@ widget: `GASTOS_JANELA=flutuante ./integrations/waybar/instalar.sh`.
 ## Comandos
 
 ```bash
-pitagoras add ifood 40,69 lazer      # a ordem dos campos é livre
-pitagoras add padaria avila 18,75    # categoria inferida do histórico
-pitagoras add jogo gog 67,22 jogos +2,35   # "+" marca IOF
-pitagoras add cantina 26 educacao 12/08    # data explícita, ou "ontem"
+pitagoras add lanchonete 23,45 lazer         # a ordem dos campos é livre
+pitagoras add padaria central 12,34          # categoria inferida do histórico
+pitagoras add jogo indie 54,32 jogos +1,90   # "+" marca IOF
+pitagoras add cantina 17 educacao 10/03      # data explícita, ou "ontem"
 
 pitagoras resumo                     # orçamento do mês por categoria
 pitagoras status                     # estado resumido do mês (usado por integrações ambiente)
 pitagoras lancamentos --categoria lazer
 pitagoras rm 42
 
-pitagoras mes novo Set-26            # herda orçamento e lança as assinaturas
-pitagoras mes recebimento 1500
+pitagoras mes novo Mar-27            # herda orçamento e lança as assinaturas
+pitagoras mes recebimento Mar-27 --recebimento 2000
 pitagoras assinaturas listar
 
-pitagoras parcela 5828,57 11x529,87       # compara parcelar vs pagar à vista
-pitagoras parcelamento registrar tv 320 10   # decidiu: materializa as 10 parcelas de 320
+pitagoras parcela 1000,00 10x110,00       # compara parcelar vs pagar à vista
+pitagoras parcelamento registrar monitor 90 6   # decidiu: materializa as 6 parcelas de 90
 pitagoras indicadores                # CDI, Selic e IPCA do Banco Central
 
 pitagoras importar extrato.csv       # extrato do Inter ou do Nubank, sem flag
 pitagoras importar extrato.pdf       # idem em PDF (precisa do `pdftotext`, do poppler)
 pitagoras exportar planilha-nova.ods
 pitagoras painel
+
+pitagoras sincronizar                # traz os gastos dos bancos (Meu Pluggy), perguntando as categorias
+pitagoras sincronizar --simular --detalhes   # mostra o que faria e o que ficou de fora
+pitagoras sincronizar --substituir   # apaga os lançamentos e recria tudo pela Pluggy (faz backup antes)
+pitagoras bancos                     # gastos do mês separados por banco
+pitagoras relatorio                  # evolução: últimos 3 meses fechados contra os 3 anteriores
+pitagoras pluggy --comparar          # só leitura: Pluggy x Pitágoras, mês a mês
 ```
+
+### Bancos pelo Open Finance (Meu Pluggy)
+
+O [Meu Pluggy](https://meu.pluggy.ai) é gratuito para ler os próprios dados
+(até 5 conexões, sem uso comercial). Uma vez só:
+
+1. conecte os bancos em meu.pluggy.ai;
+2. no dashboard.pluggy.ai, em Aplicações → Demo → Conectar Conta, escolha o
+   conector **MeuPluggy** (não o do banco) e anote o `itemId` de cada banco;
+3. copie `.env.exemplo` para `.env` (ignorado pelo git) com o Client ID e o
+   Client Secret **da mesma aplicação**;
+4. crie `~/.config/gastos/pluggy.json` com `{"itens": ["<itemId>", ...]}`;
+5. rode `pitagoras sincronizar` no terminal uma vez, para decidir as
+   categorias dos nomes que o histórico ainda não conhece.
+
+Depois disso, `integrations/pluggy/instalar.sh` instala um timer diário
+(9h) que sincroniza sozinho e avisa por notificação o que entrou e o que ficou
+sem categoria; o botão **🏦 bancos** do painel resolve os pendentes. O que já
+estava lançado (à mão, por print ou extrato) é reconhecido e só ganha o banco;
+Pix para você mesmo, IOF já embutido na compra, pendente repetido e crédito
+contratado no cartão ficam de fora. Detalhes em `gastos/sincronizar.py`.
 
 ## Arquitetura
 

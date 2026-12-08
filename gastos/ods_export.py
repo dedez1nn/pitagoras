@@ -204,7 +204,7 @@ def _grade_mes(con, mes) -> dict[tuple[int, int], Cel]:
     lin_total = 4 + n_cats + 1
     g[(lin_total, 12)] = cabec("TOTAL")
     tot = db.totais_mes(con, cid)
-    g[(lin_total, 13)] = moeda(tot["total_cents"], f"of:=SUM([.N5:.N{4 + n_cats}])")
+    g[(lin_total, 13)] = moeda(tot["total_cents"] + tot["investido_cents"], f"of:=SUM([.N5:.N{4 + n_cats}])")
 
     lancamentos = sorted(db.listar_lancamentos(con, cid), key=lambda x: (x["data"], x["id"]))
     for i, l in enumerate(lancamentos):

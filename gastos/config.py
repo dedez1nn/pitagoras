@@ -17,6 +17,14 @@ def _xdg(var: str, padrao: str) -> Path:
 DATA_DIR = _xdg("XDG_DATA_HOME", ".local/share") / "gastos"
 DB_PATH = Path(os.environ.get("GASTOS_DB") or DATA_DIR / "gastos.db")
 
+# Configuração do usuário (fora do repositório). Hoje só os itens da Pluggy:
+# as credenciais ficam em variáveis de ambiente, nunca em arquivo do projeto.
+CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config") / "gastos"
+PLUGGY_CONFIG = Path(os.environ.get("GASTOS_PLUGGY") or CONFIG_DIR / "pluggy.json")
+# Credenciais da Pluggy também podem vir de um .env: o da raiz do projeto
+# (ignorado pelo git) ou o de CONFIG_DIR. Variável já exportada no shell vence.
+ENV_ARQUIVOS = [Path(__file__).resolve().parent.parent / ".env", CONFIG_DIR / ".env"]
+
 # Existência do arquivo = saldo oculto na waybar. Um flag simples em vez de
 # uma coluna no banco porque é estado de UI da barra, não dado financeiro.
 OCULTO_FLAG = DATA_DIR / "oculto"

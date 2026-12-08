@@ -1,0 +1,12 @@
+[Unit]
+Description=Sincroniza o Pitágoras com os bancos uma vez por dia
+
+[Timer]
+# a Pluggy atualiza os dados uma vez por dia; rodar mais vezes não traz nada
+OnCalendar=*-*-* 09:00
+# computador desligado às 9h: roda assim que ligar
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

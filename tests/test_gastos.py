@@ -493,6 +493,15 @@ class TestBanco(unittest.TestCase):
             self.assertEqual(db.sugerir_categoria(con, "padaria central"), "lazer")
             self.assertIsNone(db.sugerir_categoria(con, "coisa inedita"))
 
+    def test_editar_data_move_o_lancamento_de_mes(self):
+        with db.sessao(self.caminho) as con:
+            lid = db.inserir_lancamento(con, date(2026, 8, 10), "padaria", "lazer", 600)
+            antes = db.mes_do_lancamento(con, lid)["rotulo"]
+            db.atualizar_lancamento(con, lid, "padaria", "lazer", 600, date(2026, 9, 10))
+            data = con.execute("SELECT data FROM lancamento WHERE id = ?", (lid,)).fetchone()["data"]
+            self.assertEqual(data, "2026-09-10")
+            self.assertNotEqual(db.mes_do_lancamento(con, lid)["rotulo"], antes)
+
     def test_parcelamento_lanca_primeira_parcela_na_hora(self):
         with db.sessao(self.caminho) as con:
             db.criar_mes(con, "Jul-26", 300000, date(2026, 6, 19), date(2026, 7, 18))

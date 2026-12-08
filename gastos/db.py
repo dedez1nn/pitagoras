@@ -16,7 +16,7 @@ from typing import Iterator
 from . import ciclo as ciclo_mod
 from .config import DB_PATH, DIA_FECHAMENTO, garantir_dirs
 
-SCHEMA_VERSAO = 4
+SCHEMA_VERSAO = 7
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS categoria (
@@ -78,7 +78,20 @@ CREATE TABLE IF NOT EXISTS lancamento (
     parcelamento_id INTEGER REFERENCES parcelamento(id),
     parcela_num    INTEGER,
     criado_em      TEXT NOT NULL,
-    meio           TEXT NOT NULL DEFAULT 'conta'
+    meio           TEXT NOT NULL DEFAULT 'conta',
+    banco          TEXT,          -- "Banco Inter", "Nu Pagamentos"...; nulo = não sabido
+    pluggy_id      TEXT,          -- transação da Pluggy que deu origem ou confirmou
+    grupo          TEXT,          -- tipo de gasto informado pelo banco ("Comer fora"...)
+    aplicado_cents INTEGER        -- aplicação abatida por resgates: o valor aplicado de fato
+);
+
+-- Resgates que o banco informa (Pluggy). Não são lançamento: abatem as
+-- aplicações anteriores (ver sincronizar.abater_resgates).
+CREATE TABLE IF NOT EXISTS resgate_banco (
+    pluggy_id   TEXT PRIMARY KEY,
+    data        TEXT NOT NULL,
+    valor_cents INTEGER NOT NULL,
+    descricao   TEXT
 );
 
 CREATE INDEX IF NOT EXISTS ix_lanc_ciclo ON lancamento(ciclo_id);
@@ -181,6 +194,37 @@ def migrar(con: sqlite3.Connection) -> None:
         if "conta_inicio" not in colunas:
             con.execute("ALTER TABLE ciclo ADD COLUMN conta_inicio TEXT")
         versao = 4
+
+    if versao < 5:
+        # banco e pluggy_id (sincronização com o Meu Pluggy). Os lançamentos que
+        # já existiam ficam sem banco até a sincronização reconhecê-los.
+        colunas = {r["name"] for r in con.execute("PRAGMA table_info(lancamento)")}
+        if "banco" not in colunas:
+            con.execute("ALTER TABLE lancamento ADD COLUMN banco TEXT")
+        if "pluggy_id" not in colunas:
+            con.execute("ALTER TABLE lancamento ADD COLUMN pluggy_id TEXT")
+        versao = 5
+
+    if versao < 6:
+        # grupo: o tipo de gasto que o banco informa (comer fora, mercado,
+        # transporte...), mais fino que a categoria do orçamento. Usado pelo
+        # relatório de evolução; quem não veio da Pluggy fica sem grupo.
+        colunas = {r["name"] for r in con.execute("PRAGMA table_info(lancamento)")}
+        if "grupo" not in colunas:
+            con.execute("ALTER TABLE lancamento ADD COLUMN grupo TEXT")
+        versao = 6
+
+    if versao < 7:
+        # aplicado_cents: dinheiro que foi para o CDB e voltou para pagar a
+        # fatura não é investimento; a aplicação passa a valer o que ficou
+        colunas = {r["name"] for r in con.execute("PRAGMA table_info(lancamento)")}
+        if "aplicado_cents" not in colunas:
+            con.execute("ALTER TABLE lancamento ADD COLUMN aplicado_cents INTEGER")
+        versao = 7
+
+    # fora do SCHEMA porque num banco antigo a coluna só existe depois do ALTER
+    con.execute("""CREATE UNIQUE INDEX IF NOT EXISTS ix_lanc_pluggy
+                   ON lancamento(pluggy_id) WHERE pluggy_id IS NOT NULL""")
 
     con.execute(
         """INSERT INTO config (chave, valor) VALUES ('schema_versao', ?)
@@ -405,15 +449,17 @@ def inserir_lancamento(
     origem: str = "manual",
     assinatura_id: int | None = None,
     meio: str = "conta",
+    banco: str | None = None,
+    pluggy_id: str | None = None,
 ) -> int:
     m = mes_para_lancamento(con, d, meio)
     cur = con.execute(
         """INSERT INTO lancamento
            (ciclo_id, data, nome, categoria_id, valor_cents, iof_cents,
-            origem, assinatura_id, criado_em, meio)
-           VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            origem, assinatura_id, criado_em, meio, banco, pluggy_id)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
         (m["id"], d.isoformat(), nome, categoria_id, valor_cents, iof_cents,
-         origem, assinatura_id, datetime.now().isoformat(timespec="seconds"), meio),
+         origem, assinatura_id, datetime.now().isoformat(timespec="seconds"), meio, banco, pluggy_id),
     )
     return int(cur.lastrowid)
 
@@ -441,7 +487,17 @@ def atualizar_lancamento(
     nome: str,
     categoria_id: str,
     valor_cents: int,
+    d: date | None = None,
 ) -> bool:
+    """Com uma data nova, o lançamento vai para o mês correspondente a ela. Sem
+    mudança de data o mês fica como está (histórico importado não se move)."""
+    if d is not None:
+        atual = con.execute(
+            "SELECT data, meio FROM lancamento WHERE id = ?", (lanc_id,)).fetchone()
+        if atual and atual["data"] != d.isoformat():
+            m = mes_para_lancamento(con, d, atual["meio"])
+            con.execute("UPDATE lancamento SET data = ?, ciclo_id = ? WHERE id = ?",
+                        (d.isoformat(), m["id"], lanc_id))
     cur = con.execute(
         "UPDATE lancamento SET nome = ?, categoria_id = ?, valor_cents = ? WHERE id = ?",
         (nome, categoria_id, valor_cents, lanc_id),
@@ -490,7 +546,8 @@ def resumo_categorias(con: sqlite3.Connection, mes_id: int) -> list[dict]:
             "pct_do_orcamento": (gasto / orcado * 100) if orcado else 0.0,
             "pct_do_recebimento": (gasto / rec * 100) if rec else 0.0,
             "saldo_cents": orcado - gasto,
-            "estado": _estado(gasto, orcado),
+            # investimento é meta, não teto: passar dela é bom
+            "estado": "good" if r["id"] == "investimento" else _estado(gasto, orcado),
         })
     return out
 
@@ -503,9 +560,14 @@ def _estado(gasto: int, orcado: int) -> str:
 
 
 def totais_mes(con: sqlite3.Connection, mes_id: int) -> dict:
+    """Total do mês. Investimento não é gasto: o dinheiro aplicado continua
+    seu (e o que volta por resgate paga a fatura, cujas compras já contam).
+    Ele aparece à parte, em investido_cents, e na barra da categoria."""
     r = con.execute(
-        """SELECT COALESCE(SUM(valor_cents),0) AS valor,
-                  COALESCE(SUM(iof_cents),0)   AS iof,
+        """SELECT COALESCE(SUM(CASE WHEN categoria_id != 'investimento' THEN valor_cents END),0) AS valor,
+                  COALESCE(SUM(CASE WHEN categoria_id != 'investimento' THEN iof_cents END),0)   AS iof,
+                  COALESCE(SUM(CASE WHEN categoria_id = 'investimento' THEN valor_cents + iof_cents END),0)
+                                                                                          AS investido,
                   COUNT(*)                     AS n
            FROM lancamento WHERE ciclo_id = ?""",
         (mes_id,),
@@ -515,6 +577,7 @@ def totais_mes(con: sqlite3.Connection, mes_id: int) -> dict:
     rec = m["recebimento_cents"]
     return {
         "total_cents": total,
+        "investido_cents": r["investido"],
         "iof_cents": r["iof"],
         "n": r["n"],
         "recebimento_cents": rec,
@@ -534,14 +597,18 @@ def serie_diaria(con: sqlite3.Connection, mes_id: int) -> list[dict]:
         r["data"]: r["t"]
         for r in con.execute(
             """SELECT data, SUM(valor_cents + iof_cents) AS t
-               FROM lancamento WHERE ciclo_id = ? GROUP BY data""",
+               FROM lancamento WHERE ciclo_id = ? AND categoria_id != 'investimento' GROUP BY data""",
             (mes_id,),
         )
     }
 
-    out, acc = [], 0
+    # compra que conta neste mês mas tem data fora dele (cai na fatura
+    # seguinte, ou parcela futura) entra no começo ou no fim do gráfico
+    out, acc = [], sum(v for k, v in por_dia.items() if k < inicio.isoformat())
     d, i = inicio, 0
     while d <= fim:
+        if d == fim:
+            acc += sum(v for k, v in por_dia.items() if k > fim.isoformat())
         acc += por_dia.get(d.isoformat(), 0)
         out.append({"dia": i, "data": d.isoformat(), "acumulado_cents": acc})
         d = date.fromordinal(d.toordinal() + 1)
@@ -582,7 +649,7 @@ def sugerir_categoria(con: sqlite3.Connection, nome: str) -> str | None:
     """Chuta a categoria pelo histórico: qual foi mais usada para esse nome.
 
     Tenta o nome inteiro primeiro e depois cada palavra, do mais específico
-    para o mais genérico — 'padaria avila' casa com 'padaria' quando o nome
+    para o mais genérico — 'padaria central' casa com 'padaria' quando o nome
     completo é inédito.
     """
     alvo = nome.strip().lower()

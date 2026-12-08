@@ -86,6 +86,13 @@ class Movimento:
     valor_cents: int          # sinal original do extrato: negativo = saída
     categoria_sugerida: str | None = None
     origem_txt: str = ""      # histórico/descrição bruta, só para o regex de filtro
+    # vindos da Pluggy: o lançamento guarda de onde veio (ver pluggy.py)
+    banco: str | None = None
+    pluggy_id: str | None = None
+
+    @property
+    def origem(self) -> str:
+        return "pluggy" if self.pluggy_id else "extrato"
 
 
 @dataclass
@@ -431,6 +438,7 @@ class _Existentes:
         self.con = con
         self.ultimo_id = con.execute("SELECT COALESCE(MAX(id), 0) FROM lancamento").fetchone()[0]
         self.usados: set[int] = set()
+        self.par: dict[int, int] = {}   # índice do movimento -> id do lançamento
 
     def casar(self, movimentos: list[Movimento], meio: str) -> set[int]:
         """Índices dos movimentos que já estão lançados. Primeiro casa os de nome
@@ -444,7 +452,7 @@ class _Existentes:
                         """SELECT id, nome FROM lancamento
                            WHERE data = ? AND valor_cents = ? AND id <= ?
                              AND assinatura_id IS NULL
-                             AND NOT (origem = 'extrato' AND meio != ?)
+                             AND NOT (origem IN ('extrato', 'pluggy') AND meio != ?)
                            ORDER BY id""",
                         (m.data.isoformat(), abs(m.valor_cents), self.ultimo_id, meio)).fetchall():
                     if r["id"] in self.usados:
@@ -452,9 +460,22 @@ class _Existentes:
                     if exige_nome and _nome_comparavel(r["nome"]) != _nome_comparavel(m.nome):
                         continue
                     self.usados.add(r["id"])
+                    self.par[n] = r["id"]
                     repetidos.add(n)
                     break
+        for n in repetidos:
+            _marcar_origem(self.con, self.par[n], movimentos[n])
         return repetidos
+
+
+def _marcar_origem(con, lanc_id: int, m: "Movimento") -> None:
+    """Um lançamento que já existia e foi reconhecido num movimento da Pluggy
+    ganha o banco e o id dela, se ainda não tinha. Nada mais nele muda."""
+    if m.banco or m.pluggy_id:
+        con.execute("""UPDATE lancamento SET banco = COALESCE(banco, ?),
+                       pluggy_id = COALESCE(pluggy_id, ?) WHERE id = ?
+                         AND NOT EXISTS (SELECT 1 FROM lancamento WHERE pluggy_id = ?)""",
+                    (m.banco, m.pluggy_id, lanc_id, m.pluggy_id))
 
 
 def _conciliar_assinatura(con, linha, rel: RelatorioImportacao, feitas: set,
@@ -485,13 +506,15 @@ def _conciliar_assinatura(con, linha, rel: RelatorioImportacao, feitas: set,
     elif atual is None:
         db.inserir_lancamento(con, m.data, a["nome"], a["categoria_id"], valor,
                               iof_cents=linha.iof_cents, origem="assinatura", assinatura_id=a["id"],
-                              meio="cartao")
+                              meio="cartao", banco=m.banco, pluggy_id=m.pluggy_id)
         item["acao"] = "criada"
     elif atual["id"] > existentes.ultimo_id:
         con.execute("UPDATE lancamento SET data = ?, valor_cents = ?, iof_cents = ? WHERE id = ?",
                     (novo["data"], valor, linha.iof_cents, atual["id"]))
+        _marcar_origem(con, atual["id"], m)
         item["acao"] = "criada"
     else:
+        _marcar_origem(con, atual["id"], m)
         antes = {"data": atual["data"], "valor_cents": atual["valor_cents"], "iof_cents": atual["iof_cents"]}
         item["acao"] = "conferida" if antes == novo else "difere"
         if antes != novo:
@@ -502,8 +525,11 @@ def _conciliar_assinatura(con, linha, rel: RelatorioImportacao, feitas: set,
 
 
 def _importar_fatura(con, formato: str, movimentos: list[Movimento],
-                     categorias: dict | None = None, ignorar: set | None = None) -> RelatorioImportacao:
-    """Fatura de cartão: separa assinaturas de gastos (ver classificar.py)."""
+                     categorias: dict | None = None, ignorar: set | None = None,
+                     guardar_fatura: bool = True) -> RelatorioImportacao:
+    """Fatura de cartão: separa assinaturas de gastos (ver classificar.py).
+    `guardar_fatura` fica desligado quando os movimentos não são uma fatura
+    inteira (ex.: uma janela de datas vinda da Pluggy): o total sairia errado."""
     from . import classificar, db
 
     cadastradas = db.listar_assinaturas(con)
@@ -511,7 +537,7 @@ def _importar_fatura(con, formato: str, movimentos: list[Movimento],
     rel = RelatorioImportacao(formato=formato, lidos=len(movimentos))
     rel.ignorados_fatura = sum(1 for l in linhas if l.tipo == "pagamento")
     rel.iofs_anexados = sum(1 for l in linhas if l.tipo == "iof_anexado")
-    rel.fatura = _guardar_fatura(con, movimentos)
+    rel.fatura = _guardar_fatura(con, movimentos) if guardar_fatura else None
 
     feitas: set[tuple[int, int]] = set()
     existentes = _Existentes(con)
@@ -543,7 +569,7 @@ def _importar_fatura(con, formato: str, movimentos: list[Movimento],
         if not cat:
             continue
         db.inserir_lancamento(con, m.data, m.nome, cat, abs(m.valor_cents), iof_cents=l.iof_cents,
-                              origem="extrato", meio="cartao")
+                              origem=m.origem, meio="cartao", banco=m.banco, pluggy_id=m.pluggy_id)
         rel.inseridos += 1
 
     # assinaturas cadastradas sem cobrança nos meses que a fatura cobre
@@ -561,11 +587,24 @@ def importar(con, caminho: Path, categorias: dict | None = None,
              ignorar: set | None = None) -> RelatorioImportacao:
     """Importa um extrato. `categorias` ({chave: categoria}) e `ignorar` ({chave})
     vêm da caixa de revisão do painel; sem eles a sugestão do histórico decide."""
-    from . import db
-
     formato, movimentos = ler_csv(caminho)
     if formato == "nubank-cartao":
         return _importar_fatura(con, formato, movimentos, categorias, ignorar)
+    return importar_conta(con, formato, movimentos, categorias, ignorar)
+
+
+def importar_cartao(con, formato: str, movimentos: list[Movimento],
+                    categorias: dict | None = None, ignorar: set | None = None) -> RelatorioImportacao:
+    """Movimentos de cartão que não vieram de um arquivo de fatura (sinal do
+    módulo: negativo = compra). Mesmo tratamento da fatura, sem guardar total."""
+    return _importar_fatura(con, formato, movimentos, categorias, ignorar, guardar_fatura=False)
+
+
+def importar_conta(con, formato: str, movimentos: list[Movimento],
+                   categorias: dict | None = None, ignorar: set | None = None) -> RelatorioImportacao:
+    """Movimentos de conta corrente, venham de arquivo ou de API."""
+    from . import db
+
     gastos, ignorados = extrair_gastos(movimentos)
     gastos, pagamentos = _separar_pagamentos(con, movimentos, gastos)
     rel = RelatorioImportacao(
@@ -585,7 +624,8 @@ def importar(con, caminho: Path, categorias: dict | None = None,
         if not cat:
             continue
 
-        db.inserir_lancamento(con, m.data, m.nome, cat, abs(m.valor_cents), origem="extrato", meio="conta")
+        db.inserir_lancamento(con, m.data, m.nome, cat, abs(m.valor_cents), origem=m.origem, meio="conta",
+                              banco=m.banco, pluggy_id=m.pluggy_id)
         rel.inseridos += 1
 
     return rel

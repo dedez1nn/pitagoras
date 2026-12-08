@@ -9,11 +9,11 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from . import ciclo as ciclo_mod
-from . import csv_import, db, indicadores, juros, ods_export, ods_import, reincidencia
+from . import csv_import, db, indicadores, juros, ods_export, ods_import, pluggy, reincidencia, relatorio, sincronizar
 from .config import DIA_FECHAMENTO, DIA_VENCIMENTO, OCULTO_FLAG, PORTA_PAINEL
 from .money import fmt
 from .money import parse as parse_money
@@ -63,9 +63,9 @@ def cmd_add(args, con) -> int:
     )
 
     if l.valor_cents is None:
-        return _erro("faltou o valor. Ex: `gastos add ifood 40,69 lazer`", args)
+        return _erro("faltou o valor. Ex: `gastos add lanchonete 23,45 lazer`", args)
     if not l.nome:
-        return _erro("faltou o nome. Ex: `gastos add ifood 40,69 lazer`", args)
+        return _erro("faltou o nome. Ex: `gastos add lanchonete 23,45 lazer`", args)
     if not l.categoria_id:
         return _erro(
             "não deu pra descobrir a categoria — informe uma de: "
@@ -571,10 +571,10 @@ def cmd_parcela(args, con) -> int:
                 "pmt": parse_money(pmt_txt) / 100.0,
             })
         except (ValueError, IndexError):
-            return _erro(f"opção inválida: {spec!r}. Use o formato 12x529,87", args)
+            return _erro(f"opção inválida: {spec!r}. Use o formato 10x110,00", args)
 
     if not opcoes:
-        return _erro("informe ao menos uma opção. Ex: `gastos parcela 5828,57 11x529,87`", args)
+        return _erro("informe ao menos uma opção. Ex: `gastos parcela 1000,00 10x110,00`", args)
 
     cdi = (parse_money(args.cdi) / 10000.0) if args.cdi else indicadores.cdi_anual(con)
     if not cdi:
@@ -750,13 +750,19 @@ def _importar_csv(args, con, caminho: Path) -> int:
         print(json.dumps(vars(rel), ensure_ascii=False))
         return 0
 
+    if args.simular:
+        cores = C(sys.stdout.isatty())
+        print(f"  {cores.B}simulação: nada foi gravado{cores.R}")
+    _imprimir_relatorio(rel)
+    return 0
+
+
+def _imprimir_relatorio(rel: csv_import.RelatorioImportacao) -> None:
     cores = C(sys.stdout.isatty())
     quando = lambda iso: date.fromisoformat(iso).strftime("%d/%m")
-    if args.simular:
-        print(f"  {cores.B}simulação: nada foi gravado{cores.R}")
     print(f"  extrato {rel.formato}: {rel.lidos} movimentos lidos")
 
-    if rel.formato == "nubank-cartao":
+    if rel.formato.endswith("cartao"):
         subs = rel.assinaturas
         print(f"\n  {cores.B}assinaturas{cores.R} ({len(subs)} cobranças batem com as cadastradas)")
         rotulo = {"conferida": "já lançada", "difere": "difere do banco, não alterada", "criada": "criada"}
@@ -800,6 +806,368 @@ def _importar_csv(args, con, caminho: Path) -> int:
         for m in rel.sem_categoria:
             d = date.fromisoformat(m["data"]).strftime("%d/%m")
             print(f"    {d}  {fmt(m['valor_cents']):>12}  {m['nome']}")
+
+
+def _perguntar_sem_categoria(con, itens: list[dict]) -> tuple[dict, set]:
+    """Para gasto que nem o histórico conhece: pergunta a categoria uma vez por
+    nome. Vazio = decidir depois: fica pendente e volta na próxima
+    sincronização (ver sincronizar.registrar)."""
+    nomes = {c["id"]: c["nome"] for c in db.listar_categorias(con)}
+    aceitas = {reincidencia.chave(t): i for i, n in nomes.items() for t in (i, n)}
+    grupos: dict[str, list[dict]] = {}
+    for item in itens:
+        grupos.setdefault(reincidencia.chave(item["nome"]) or item["nome"], []).append(item)
+    categorias: dict[str, str] = {}
+    ignorar: set[str] = set()
+    if grupos:
+        print(f"\n  {len(itens)} gastos sem categoria conhecida ({', '.join(nomes)}; vazio = deixar para depois)")
+    for itens_nome in grupos.values():
+        print()
+        for i in itens_nome:
+            print(f"    {date.fromisoformat(i['data']):%d/%m}  {fmt(i['valor_cents']):>12}  {i['nome']}")
+        cat = None
+        while cat is None:
+            texto = input("  Categoria? ").strip()
+            if not texto:
+                break
+            cat = aceitas.get(reincidencia.chave(texto))
+        for i in itens_nome:
+            if cat:
+                categorias[i["chave"]] = cat
+    return categorias, ignorar
+
+
+def cmd_sincronizar(args, con) -> int:
+    """Traz os gastos do Meu Pluggy para o Pitágoras (ver sincronizar.py)."""
+    if args.substituir:
+        return _substituir_pela_pluggy(args, con)
+    if args.automatico:
+        # para o timer: sem perguntas, e só depois da primeira sincronização
+        # feita à mão, que é onde as categorias dos nomes novos são decididas
+        if not con.execute("SELECT 1 FROM config WHERE chave = 'pluggy_ultima'").fetchone():
+            print("primeira sincronização ainda não feita: rode `pitagoras sincronizar` no terminal")
+            return 0
+        args.sem_perguntar = True
+    ate = date.today()
+    try:
+        if args.desde:
+            desde = date.fromisoformat(args.desde)
+        elif args.dias:
+            desde = ate - timedelta(days=args.dias)
+        else:
+            desde = sincronizar.janela_padrao(con, ate)
+    except ValueError:
+        return _erro(f"data inválida: {args.desde} (use AAAA-MM-DD)", args)
+    try:
+        leitura = pluggy.ler(pluggy.Cliente(*pluggy.credenciais()), pluggy.itens_configurados(), desde, ate)
+    except pluggy.PluggyErro as e:
+        return _erro(str(e), args)
+
+    try:
+        categorias, ignorar = None, None
+        if sys.stdin.isatty() and not (args.simular or args.json or args.sem_perguntar):
+            # prévia sem gravar, perguntas, e só então grava de verdade
+            previa = sincronizar.gravar(con, sincronizar.preparar(con, leitura, desde, ate))
+            con.rollback()
+            novos = [i for r in previa.relatorios() for i in r.novos]
+            sem = [i for r in previa.relatorios() for i in r.sem_categoria]
+            categorias, ignorar = _confirmar_reincidencias(con, novos)
+            mais_cat, mais_ign = _perguntar_sem_categoria(con, sem)
+            categorias.update(mais_cat)
+            ignorar |= mais_ign
+        res = sincronizar.gravar(con, sincronizar.preparar(con, leitura, desde, ate), categorias, ignorar)
+        if not args.simular:
+            sincronizar.registrar(con, ate, res)
+    except (KeyboardInterrupt, EOFError):
+        con.rollback()
+        return _erro("sincronização cancelada, nada foi gravado", args)
+    if args.simular:
+        con.rollback()
+    else:
+        con.commit()
+
+    plano = res.plano
+    if args.automatico and not args.simular:
+        _avisar_sincronizacao(res, leitura.avisos)
+    if args.json:
+        print(json.dumps({"desde": plano.desde, "ate": plano.ate, "avisos": leitura.avisos,
+                          "reconhecidos": plano.reconhecidos, "descartados": plano.descartados,
+                          "conta": vars(res.conta) if res.conta else None,
+                          "cartao": vars(res.cartao) if res.cartao else None}, ensure_ascii=False))
+        return 0
+
+    cores = C(sys.stdout.isatty())
+    if args.simular:
+        print(f"  {cores.B}simulação: nada foi gravado{cores.R}")
+    print(f"  {cores.B}Meu Pluggy{cores.R}  {desde:%d/%m/%Y} a {ate:%d/%m/%Y}")
+    for a in leitura.avisos:
+        print(f"  {cores.Y}{a}{cores.R}")
+    print(f"  {plano.reconhecidos} saídas já estavam lançadas (marcadas com o banco)")
+    for motivo, itens in plano.descartados.items():
+        total = sum(i["valor_cents"] for i in itens)
+        print(f"  {cores.D}{len(itens)} fora: {motivo} ({fmt(total)}){cores.R}")
+        if args.detalhes:
+            for i in itens:
+                print(f"    {cores.D}{date.fromisoformat(i['data']):%d/%m/%y}  {fmt(i['valor_cents']):>12}"
+                      f"  {i['banco']}  {i['descricao']}{cores.R}")
+    for rel in res.relatorios():
+        print()
+        _imprimir_relatorio(rel)
+    return 0
+
+
+def _backup(con, rotulo: str) -> Path:
+    """Cópia consistente do banco (API de backup do SQLite) em DATA_DIR/backups."""
+    import sqlite3
+    from datetime import datetime
+
+    from .config import DATA_DIR
+    pasta = DATA_DIR / "backups"
+    pasta.mkdir(parents=True, exist_ok=True)
+    destino = pasta / f"gastos-{rotulo}-{datetime.now():%Y%m%d-%H%M%S}.db"
+    con.commit()
+    copia = sqlite3.connect(destino)
+    try:
+        con.backup(copia)
+    finally:
+        copia.close()
+    return destino
+
+
+def _substituir_pela_pluggy(args, con) -> int:
+    """Troca todos os lançamentos pelos da Pluggy (ver sincronizar.substituir)."""
+    ate = date.today()
+    try:
+        desde = (date.fromisoformat(args.desde) if args.desde
+                 else ate - timedelta(days=args.dias) if args.dias else date(ate.year - 1, ate.month, 1))
+    except ValueError:
+        return _erro(f"data inválida: {args.desde} (use AAAA-MM-DD)", args)
+    try:
+        leitura = pluggy.ler(pluggy.Cliente(*pluggy.credenciais()), pluggy.itens_configurados(), desde, ate)
+    except pluggy.PluggyErro as e:
+        return _erro(str(e), args)
+
+    antes = con.execute("SELECT COUNT(*) FROM lancamento").fetchone()[0]
+    if not args.simular and not args.confirmar:
+        if not sys.stdin.isatty():
+            return _erro("substituir apaga os lançamentos: confirme com --confirmar", args)
+        print(f"  Isto apaga os {antes} lançamentos e recria a partir da Pluggy ({desde:%d/%m/%Y} a hoje).")
+        print("  Um backup do banco é feito antes.")
+        if input("  Digite SUBSTITUIR para continuar: ").strip() != "SUBSTITUIR":
+            return _erro("cancelado, nada foi alterado", args)
+    backup = None if args.simular else _backup(con, "antes-substituir")
+
+    sub = sincronizar.substituir(con, leitura, desde, ate)
+    if args.simular:
+        con.rollback()
+    else:
+        con.commit()
+
+    cores = C(sys.stdout.isatty())
+    res = sub.resultado
+    if args.simular:
+        print(f"  {cores.B}simulação: nada foi gravado{cores.R}")
+    else:
+        print(f"  backup: {backup}")
+    print(f"  {cores.B}Pitágoras recriado pela Pluggy{cores.R}  {desde:%d/%m/%Y} a {ate:%d/%m/%Y}")
+    for a in leitura.avisos:
+        print(f"  {cores.Y}{a}{cores.R}")
+    novos = sum(r.inseridos for r in res.relatorios()) + sum(
+        1 for r in res.relatorios() for a in r.assinaturas if a["acao"] == "criada")
+    print(f"  {sub.removidos} lançamentos antigos removidos · {novos} lançados a partir da Pluggy")
+    if sub.parcelamentos_desativados:
+        print(f"  {sub.parcelamentos_desativados} parcelamentos cadastrados desativados "
+              "(as parcelas agora vêm da fatura)")
+    if sub.previsoes_removidas:
+        print(f"  {sub.previsoes_removidas} previsões de assinatura sem cobrança em meses passados removidas")
+    print("  categorias: " + " · ".join(f"{n} por {regra}" for regra, n in sub.categorias.items()))
+    for motivo, itens in res.plano.descartados.items():
+        print(f"  {cores.D}{len(itens)} fora: {motivo} ({fmt(sum(i['valor_cents'] for i in itens))}){cores.R}")
+    linhas = con.execute(
+        """SELECT c.rotulo, COALESCE(l.banco, '(sem banco)') AS banco, COUNT(*) AS n,
+                  SUM(l.valor_cents + l.iof_cents) AS total
+           FROM lancamento l JOIN ciclo c ON c.id = l.ciclo_id
+           GROUP BY c.id, 2 ORDER BY c.inicio, 2""").fetchall() if not args.simular else []
+    if linhas:
+        print(f"\n  {'mês':<8}{'banco':<16}{'n':>4}{'total':>14}")
+        for r in linhas:
+            print(f"  {r['rotulo']:<8}{r['banco']:<16}{r['n']:>4}{fmt(r['total']):>14}")
+    return 0
+
+
+def _avisar_sincronizacao(res, avisos: list[str]) -> None:
+    """Notificação do desktop quando a sincronização automática trouxe algo
+    ou deixou algo para decidir. Sem notify-send, só a saída (vai para o log)."""
+    import shutil
+    import subprocess
+    novos = sum(r.inseridos for r in res.relatorios())
+    pendentes = sum(len(r.sem_categoria) for r in res.relatorios())
+    partes = []
+    if novos:
+        partes.append(f"{novos} gasto{'s' if novos > 1 else ''} lançado{'s' if novos > 1 else ''}")
+    if pendentes:
+        partes.append(f"{pendentes} sem categoria: abra o painel e clique em 🏦 bancos")
+    partes += avisos
+    if not partes or not shutil.which("notify-send"):
+        return
+    subprocess.run(["notify-send", "-a", "Pitágoras", "Pitágoras · bancos", "\n".join(partes)],
+                   check=False, timeout=10)
+
+
+def cmd_relatorio(args, con) -> int:
+    """Evolução dos gastos: últimos meses fechados contra os anteriores."""
+    rel = relatorio.gerar(con, janela=args.meses)
+    if args.json:
+        print(json.dumps(rel, ensure_ascii=False))
+        return 0
+    k = C(sys.stdout.isatty())
+    cor = {"bom": k.G, "ruim": k.V, "neutro": k.D}
+    if not rel["anterior"]:
+        print("  pouco histórico: são precisos ao menos 2 meses fechados para comparar")
+        return 0
+    print(f"  {k.B}Evolução{k.R}  {', '.join(rel['recente'])}  contra  {', '.join(rel['anterior'])}")
+    print(f"  {k.D}média por mês · melhor mês {rel['melhor_mes']} · pior {rel['pior_mes']}{k.R}\n")
+    seta = {"melhorou": k.G + "▲ melhorou", "piorou": k.V + "▼ piorou", "estavel": k.D + "= estável",
+            "novo": k.Y + "+ novo", "mais": k.D + "↑ mais", "menos": k.D + "↓ menos"}
+    for i in rel["indicadores"]:
+        v = (lambda x: f"{x:.0f}%") if i["formato"] == "pct" else fmt
+        print(f"  {i['nome']:<24}{v(i['anterior']):>13} → {v(i['recente']):>13}   {seta[i['direcao']]}{k.R}")
+    print(f"\n  {k.B}Destaques{k.R}")
+    for d in rel["destaques"]:
+        print(f"  {cor[d['tipo']]}{'+' if d['tipo'] == 'bom' else '-' if d['tipo'] == 'ruim' else '·'} {d['texto']}{k.R}")
+    print(f"\n  {k.B}Por tipo de gasto{k.R}")
+    for g in rel["grupos"]:
+        print(f"  {g['grupo']:<22}{fmt(g['anterior_cents']):>13} → {fmt(g['recente_cents']):>13}   "
+              f"{seta[g['direcao']]}{k.R}")
+    lug = rel["lugares"]
+    for titulo, chave, campo in (("Gasto novo", "novos", "recente_cents"), ("Parou de gastar", "sumiram", "anterior_cents")):
+        if lug.get(chave):
+            print(f"\n  {k.B}{titulo}{k.R} (por mês)")
+            for x in lug[chave]:
+                print(f"  {x['nome'][:34]:<36}{fmt(x[campo]):>12}")
+    return 0
+
+
+def cmd_bancos(args, con) -> int:
+    """Gastos do mês separados por banco e meio."""
+    c = _mes_alvo(con, args.mes)
+    linhas = con.execute(
+        """SELECT COALESCE(banco, '(sem banco)') AS banco, meio, COUNT(*) AS n,
+                  SUM(valor_cents + iof_cents) AS total
+           FROM lancamento WHERE ciclo_id = ? GROUP BY 1, 2 ORDER BY banco IS NULL, 1, 2""",
+        (c["id"],)).fetchall()
+    if args.json:
+        print(json.dumps({"mes": c["rotulo"], "bancos": [dict(r) for r in linhas]}, ensure_ascii=False))
+        return 0
+    cores = C(sys.stdout.isatty())
+    print(f"{cores.B}{c['rotulo']}{cores.R}  {cores.D}gastos por banco{cores.R}\n")
+    for r in linhas:
+        print(f"  {r['banco']:<16} {r['meio']:<7} {r['n']:>4}  {fmt(r['total']):>13}")
+    print(f"\n  {'TOTAL':<16} {'':<7} {sum(r['n'] for r in linhas):>4}  {fmt(sum(r['total'] for r in linhas)):>13}")
+    if any(r["banco"] == "(sem banco)" for r in linhas):
+        print(f"  {cores.D}sem banco: lançado à mão, assinatura do ciclo ou ainda não reconhecido "
+              f"pela sincronização{cores.R}")
+    return 0
+
+
+def cmd_pluggy(args, con) -> int:
+    """Mostra conta e cartão do Meu Pluggy. Só leitura: o `con` só é lido, e
+    só com --comparar."""
+    ate = date.today()
+    try:
+        if args.desde:
+            desde = date.fromisoformat(args.desde)
+        elif args.dias is None and args.comparar:
+            # sem janela pedida, compara desde o primeiro lançamento do Pitágoras
+            primeiro = con.execute("SELECT MIN(data) FROM lancamento").fetchone()[0]
+            desde = date.fromisoformat(primeiro) if primeiro else ate - timedelta(days=30)
+        else:
+            desde = ate - timedelta(days=args.dias or 30)
+    except ValueError:
+        return _erro(f"data inválida: {args.desde} (use AAAA-MM-DD)", args)
+    try:
+        cliente = pluggy.Cliente(*pluggy.credenciais())
+        leitura = pluggy.ler(cliente, pluggy.itens_configurados(), desde, ate)
+    except pluggy.PluggyErro as e:
+        return _erro(str(e), args)
+
+    if args.comparar:
+        return _pluggy_comparar(args, con, leitura, desde, ate)
+    if args.json:
+        print(json.dumps(leitura.como_dict(), ensure_ascii=False))
+        return 0
+
+    cores = C(sys.stdout.isatty())
+    print(f"  {cores.B}Open Finance (Meu Pluggy){cores.R}  {desde:%d/%m/%Y} a {ate:%d/%m/%Y}"
+          f"  {cores.D}só leitura, nada é gravado no Pitágoras{cores.R}")
+    for a in leitura.avisos:
+        print(f"  {cores.Y}{a}{cores.R}")
+    for c in leitura.contas:
+        saldo = "fatura em aberto" if c.tipo == "cartao" else "saldo"
+        print(f"\n  {cores.B}{c.banco} · {c.nome}{cores.R}  {saldo} {fmt(c.saldo_cents)}")
+        print(f"    {cores.D}saídas {fmt(c.saidas_cents)} · entradas {fmt(c.entradas_cents)}"
+              f" · {len(c.transacoes)} movimentos{cores.R}")
+        if args.resumo:
+            continue
+        for t in c.transacoes:
+            cor = cores.G if t.valor_cents > 0 else ""
+            extra = []
+            if t.parcela:
+                extra.append(f"parcela {t.parcela}")
+            if t.status == "PENDING":
+                extra.append("pendente")
+            obs = f"  {cores.D}{', '.join(extra)}{cores.R}" if extra else ""
+            print(f"    {date.fromisoformat(t.data):%d/%m}  {cor}{fmt(t.valor_cents):>13}{cores.R}"
+                  f"  {t.descricao}{obs}")
+    if not leitura.contas:
+        print("  nenhuma conta encontrada nos itens configurados")
+    return 0
+
+
+def _pluggy_comparar(args, con, leitura, desde: date, ate: date) -> int:
+    from dataclasses import asdict
+
+    from . import comparar
+    comp = comparar.comparar(leitura, con, desde, ate)
+    if args.json:
+        print(json.dumps(asdict(comp), ensure_ascii=False))
+        return 0
+
+    cores = C(sys.stdout.isatty())
+    print(f"  {cores.B}Pluggy x Pitágoras{cores.R}  {desde:%d/%m/%Y} a {ate:%d/%m/%Y}"
+          f"  {cores.D}só leitura dos dois lados{cores.R}")
+    for a in leitura.avisos:
+        print(f"  {cores.Y}{a}{cores.R}")
+    print(f"\n  {'mês':<8}{'Pluggy (saídas)':>24}{'Pitágoras':>24}{'casados':>10}")
+    for m in comp.meses:
+        print(f"  {m.mes:<8}{m.pluggy_n:>5} {fmt(m.pluggy_cents):>18}"
+              f"{m.pitagoras_n:>5} {fmt(m.pitagoras_cents):>18}{m.casados:>10}")
+
+    soma = lambda itens: fmt(sum(i.valor_cents for i in itens))
+    rotulo = {"iof": "IOF", "nao_gasto": "fatura/aplicação", "transferencia": "Pix para você mesmo"}
+    print(f"\n  {comp.casados} saídas da Pluggy batem com lançamentos do Pitágoras")
+    print(f"  {len(comp.so_pluggy)} só na Pluggy ({soma(comp.so_pluggy)})")
+    print(f"  {len(comp.so_pitagoras)} só no Pitágoras ({soma(comp.so_pitagoras)})")
+    for tipo, nome in rotulo.items():
+        itens = [i for i in comp.fora_da_conta if i.tipo == tipo]
+        if itens:
+            print(f"  {cores.D}fora da conta: {len(itens)} {nome} ({soma(itens)}){cores.R}")
+    if not args.detalhes:
+        print(f"  {cores.D}use --detalhes para ver cada um{cores.R}")
+        return 0
+
+    quando = lambda iso: date.fromisoformat(iso).strftime("%d/%m/%y")
+    print(f"\n  {cores.B}só na Pluggy{cores.R}")
+    for i in comp.so_pluggy:
+        print(f"    {quando(i.data)}  {fmt(i.valor_cents):>12}  {i.banco} {i.meio:<7} {i.descricao}")
+    if comp.fora_da_conta:
+        print(f"\n  {cores.B}fora da conta{cores.R}")
+        for i in comp.fora_da_conta:
+            print(f"    {cores.D}{quando(i.data)}  {fmt(i.valor_cents):>12}  {i.banco} {i.meio:<7}"
+                  f" {rotulo[i.tipo]:<20} {i.descricao}{cores.R}")
+    print(f"\n  {cores.B}só no Pitágoras{cores.R}")
+    for i in comp.so_pitagoras:
+        print(f"    {quando(i.data)}  {fmt(i.valor_cents):>12}  {i.meio:<7} {i.origem:<12} {i.descricao}")
     return 0
 
 
@@ -824,7 +1192,7 @@ def construir_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     a = sub.add_parser("add", help="lança um gasto a partir de uma linha livre")
-    a.add_argument("linha", nargs="+", help='ex: ifood 40,69 lazer')
+    a.add_argument("linha", nargs="+", help='ex: lanchonete 23,45 lazer')
     a.add_argument("--json", action="store_true")
     a.set_defaults(func=cmd_add)
 
@@ -875,7 +1243,7 @@ def construir_parser() -> argparse.ArgumentParser:
 
     pc = sub.add_parser("parcela", help="compara parcelar vs pagar à vista")
     pc.add_argument("valor", help="valor à vista")
-    pc.add_argument("opcao", nargs="*", help="ex: 11x529,87 12x545,00")
+    pc.add_argument("opcao", nargs="*", help="ex: 10x110,00 12x95,00")
     pc.add_argument("--cdi", help="CDI anual em %% (padrão: busca no BCB)")
     pc.set_defaults(func=cmd_parcela)
 
@@ -900,6 +1268,41 @@ def construir_parser() -> argparse.ArgumentParser:
     im.add_argument("--sem-perguntar", action="store_true",
                     help="só vale para .csv/.pdf: aceita a categoria do histórico sem confirmar")
     im.set_defaults(func=cmd_importar)
+
+    sy = sub.add_parser("sincronizar", help="traz os gastos do Meu Pluggy (Open Finance)")
+    sy.add_argument("--dias", type=int, help="janela a partir de hoje (padrão: desde a última sincronização)")
+    sy.add_argument("--desde", help="data inicial AAAA-MM-DD")
+    sy.add_argument("--simular", action="store_true", help="mostra o que faria e não grava nada")
+    sy.add_argument("--sem-perguntar", action="store_true",
+                    help="aceita a categoria do histórico e deixa os sem categoria para depois")
+    sy.add_argument("--detalhes", action="store_true", help="lista o que ficou de fora e por quê")
+    sy.add_argument("--substituir", action="store_true",
+                    help="apaga os lançamentos e recria tudo pela Pluggy (faz backup antes; padrão: 12 meses)")
+    sy.add_argument("--confirmar", action="store_true", help="com --substituir: não pergunta")
+    sy.add_argument("--automatico", action="store_true",
+                    help="para o timer: sem perguntas, avisa por notificação; não roda antes da 1ª sincronização")
+    sy.add_argument("--json", action="store_true")
+    sy.set_defaults(func=cmd_sincronizar)
+
+    rl = sub.add_parser("relatorio", help="evolução: últimos meses fechados contra os anteriores")
+    rl.add_argument("--meses", type=int, default=relatorio.JANELA, help="tamanho de cada período (padrão 3)")
+    rl.add_argument("--json", action="store_true")
+    rl.set_defaults(func=cmd_relatorio)
+
+    bc = sub.add_parser("bancos", help="gastos do mês separados por banco")
+    bc.add_argument("mes", nargs="?")
+    bc.add_argument("--json", action="store_true")
+    bc.set_defaults(func=cmd_bancos)
+
+    pl = sub.add_parser("pluggy", help="mostra conta e cartão do Meu Pluggy (só leitura)")
+    pl.add_argument("--dias", type=int, help="janela a partir de hoje (padrão 30)")
+    pl.add_argument("--desde", help="data inicial AAAA-MM-DD, no lugar de --dias")
+    pl.add_argument("--resumo", action="store_true", help="só saldos e totais, sem a lista")
+    pl.add_argument("--comparar", action="store_true",
+                    help="compara com os lançamentos do Pitágoras (padrão: desde o primeiro)")
+    pl.add_argument("--detalhes", action="store_true", help="com --comparar: lista cada diferença")
+    pl.add_argument("--json", action="store_true")
+    pl.set_defaults(func=cmd_pluggy)
 
     ex = sub.add_parser("exportar", help="exporta o banco para .ods")
     ex.add_argument("arquivo"); ex.set_defaults(func=cmd_exportar)

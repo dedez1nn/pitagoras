@@ -23,7 +23,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import ciclo as ciclo_mod
-from . import csv_import, db, indicadores, juros, print_import
+from . import csv_import, db, indicadores, juros, pluggy, print_import, relatorio, sincronizar
 from .config import DIA_FECHAMENTO, DIA_VENCIMENTO, PORTA_PAINEL, WALLPAPERS_DIR, WALLPAPER_ESCOLHIDO
 from .money import parse as parse_money
 from .parser import mapa_categorias, parse_linha
@@ -223,6 +223,10 @@ class Handler(BaseHTTPRequestHandler):
                 if WALLPAPER_ESCOLHIDO.is_file() else ""
             return self._json({"itens": itens, "escolhido": manual or None})
 
+        if u.path == "/api/relatorio":
+            with db.sessao() as con:
+                return self._json(relatorio.gerar(con))
+
         if u.path == "/api/indicadores":
             with db.sessao() as con:
                 return self._json(indicadores.todos(con, forcar="atualizar" in q))
@@ -304,6 +308,30 @@ class Handler(BaseHTTPRequestHandler):
                         return self._json({"ok": True, "relatorio": vars(rel)})
                     return self._json({"ok": True, "relatorio": vars(rel),
                                        "estado": _estado(con, dados.get("mes") or None)})
+
+        # ---- sincronizar com o Meu Pluggy: mesma caixa de revisão do extrato.
+        # /ler mostra o que entraria (nada fica gravado); /aplicar grava com as
+        # categorias escolhidas. Os dois leem a Pluggy de novo.
+        if u.path in ("/api/pluggy/ler", "/api/pluggy/aplicar"):
+            aplicar = u.path.endswith("/aplicar")
+            cats = {str(k): str(v) for k, v in (dados.get("categorias") or {}).items() if v}
+            pular = {str(c) for c in (dados.get("ignorar") or [])}
+            with db.sessao() as con:
+                validas = {c["id"] for c in db.listar_categorias(con)}
+                if any(v not in validas for v in cats.values()):
+                    return self._json({"ok": False, "erro": "categoria desconhecida"}, 400)
+                try:
+                    res, avisos = sincronizar.executar(con, categorias=cats, ignorar=pular)
+                except pluggy.PluggyErro as e:
+                    con.rollback()
+                    return self._json({"ok": False, "erro": str(e)}, 502)
+                rel = {**sincronizar.relatorio_unico(res), "avisos": avisos}
+                if not aplicar:
+                    con.rollback()
+                    return self._json({"ok": True, "relatorio": rel})
+                sincronizar.registrar(con, date.fromisoformat(rel["ate"]), res)
+                return self._json({"ok": True, "relatorio": rel,
+                                   "estado": _estado(con, dados.get("mes") or None)})
 
         # ---- importar prints do extrato (OCR). Nada grava até o /confirmar.
         if u.path == "/api/print/ler":
@@ -477,15 +505,19 @@ class Handler(BaseHTTPRequestHandler):
                     nome = str(dados["nome"]).strip()
                     valor = parse_money(dados["valor"])
                     cat = str(dados["categoria"])
+                    quando = date.fromisoformat(str(dados["data"])) if dados.get("data") else None
                 except (KeyError, ValueError) as e:
                     return self._json({"ok": False, "erro": f"campo inválido: {e}"}, 400)
+                # Ano digitado pela metade (0026) criaria um mês sem sentido.
+                if quando and not 2000 <= quando.year <= date.today().year + 5:
+                    return self._json({"ok": False, "erro": "data fora do intervalo, confira o ano"}, 400)
                 if not nome:
                     return self._json({"ok": False, "erro": "informe o nome"}, 400)
                 if not any(c["id"] == cat for c in cats):
                     return self._json({"ok": False, "erro": f"categoria desconhecida: {cat}"}, 400)
-                if not db.atualizar_lancamento(con, lid, nome, cat, valor):
+                if not db.atualizar_lancamento(con, lid, nome, cat, valor, quando):
                     return self._json({"ok": False, "erro": "não encontrado"}, 404)
-                return self._json({"ok": True, "estado": _estado(con)})
+                return self._json({"ok": True, "mes": db.mes_do_lancamento(con, lid)["rotulo"]})
 
         self.send_error(404)
 
