@@ -287,3 +287,36 @@ precisam levar em conta (o backup vai para o lado do banco que a sessão abriu,
 então um banco temporário tem backups temporários). Restaurar é copiar a cópia
 por cima do banco com o programa fechado; ver
 [arquitetura.md](arquitetura.md#backup).
+
+---
+
+## 15. Cliente nativo em Rust + Slint, ao lado do painel web
+
+**Contexto.** O painel abria como janela de navegador (`brave --app`, #5). Era
+o caminho mais curto quando o design vinha do CSS da barra, mas uma janela de
+navegador custa centenas de MB para mostrar uma página, e o redesign
+(estética mediterrânea, tela "Ágora") deixou de depender daquele CSS.
+
+**Decisão.** Um cliente em Rust com [Slint](https://slint.dev) em `cliente/`,
+desenhado pelo renderizador por software. Ele é mais uma superfície: fala com
+o mesmo `server.py` por HTTP e sobe o servidor se ninguém responde na porta,
+como `scripts/gastos-painel.sh`. Nenhuma regra de domínio foi copiada para o
+Rust, que só formata e desenha.
+
+**Por quê.** Medido no build de release, a janela aberta ocupa de 28 a 36 MB
+de RAM, contra centenas de MB de uma instância de navegador. O renderizador
+por software dispensa o contexto OpenGL (`SLINT_BACKEND=winit-femtovg` liga o
+acelerado). Slint foi escolhido em vez de egui por desenhar layout declarativo
+com fontes próprias, que é o que uma tela tipográfica pede, e em vez de Tauri
+porque Tauri ainda é um navegador embutido.
+
+**Consequência.** Duas interfaces convivem por enquanto: o cliente tem Mês,
+Lançamentos, Assinaturas e lançar com `A`; Investir, Relatório, importações e
+papel de parede continuam no painel web, que o cliente abre quando preciso.
+`gastos-painel.sh` abre o cliente quando ele está instalado (`GASTOS_WEB=1`
+força o navegador). A janela usa o app_id `gastos-painel`, então as regras de
+janela da integração Hyprland valem para os dois. As fontes do design
+(Marcellus, Gilda Display, Jost) entram no binário só se estiverem em
+`cliente/fontes/`; sem elas o cliente usa Droid Serif e Adwaita Sans.
+`pitagoras-cliente --captura saida.ppm` desenha a tela sem abrir janela, para
+conferir o visual.

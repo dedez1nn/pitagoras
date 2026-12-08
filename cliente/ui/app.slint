@@ -1,0 +1,1134 @@
+// Pitágoras, cliente nativo. Tela "Ágora": aprovada no canvas de design,
+// em claro e escuro. Os números chegam prontos do Rust (src/main.rs), que só
+// lê o servidor local: nenhuma regra de domínio mora aqui.
+
+import { Familias } from "fontes.slint";
+
+export struct Kpi { rotulo: string, valor: string, detalhe: string }
+export struct Aba { rotulo: string, cont: string, alerta: bool }
+export struct Marca { texto: string }
+export struct Categoria {
+    id: string, nome: string, valores: string, pct: string, estado: string,
+    largura: float, proj-largura: float, proj: string, tem-proj: bool, proj-crit: bool, passa: bool,
+}
+export struct Linha { data: string, nome: string, categoria: string, meio: string, valor: string }
+export struct Assinatura { nome: string, valor: string, iof: string }
+
+export global Tema {
+    in-out property <bool> escuro: false;
+    out property <color> fundo: escuro ? #2E332C : #F1EBDD;
+    out property <color> cartao: escuro ? #353B33 : #F6F1E6;
+    out property <color> texto: escuro ? #F1EBDD : #343A32;
+    out property <color> suave: escuro ? #B9B4A6 : #5E625A;
+    out property <color> linha: escuro ? #474E44 : #DED3BE;
+    out property <color> linha-suave: escuro ? #F1EBDD12 : #343A3212;
+    out property <color> primaria: escuro ? #F1EBDD : #343A32;
+    out property <color> sobre-prim: escuro ? #343A32 : #F1EBDD;
+    out property <color> ok: escuro ? #A3B092 : #66745A;
+    out property <color> limite: #C1A36B;
+    out property <color> estouro: escuro ? #D9967B : #A65F45;
+    out property <color> destaque: #C1A36B;
+    // Observações (projeção, fora do gasto): bronze, para não se confundirem
+    // com os números nem com os estados.
+    out property <color> obs: escuro ? #D4BA86 : #7A6034;
+    out property <color> obs-trilha: escuro ? #D4BA8666 : #C1A36B9E;
+    out property <color> obs-estouro: escuro ? #D9967B73 : #A65F456B;
+    out property <color> alerta-bg: escuro ? #D9967B2E : #A65F4529;
+
+    public pure function cor-estado(e: string) -> color {
+        return e == "crit" ? estouro : e == "warn" ? limite : ok;
+    }
+}
+
+global Icones {
+    out property <string> esquerda: "M15 18L9 12L15 6";
+    out property <string> direita: "M9 18L15 12L9 6";
+    out property <string> mais: "M5 12H19M12 5V19";
+    out property <string> atualizar: "M21 12a9 9 0 1 1-2.64-6.36L21 8M21 3v5h-5";
+    out property <string> lua: "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z";
+    out property <string> sol: "M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4";
+    out property <string> camera: "M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3zM15 13a3 3 0 1 1-6 0a3 3 0 1 1 6 0z";
+    out property <string> baixar: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3";
+    out property <string> banco: "M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 2l8 5H4z";
+    out property <string> lixo: "M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2";
+    out property <string> externo: "M15 3h6v6M10 14L21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6";
+    out property <string> fechar: "M18 6L6 18M6 6l12 12";
+}
+
+component Icone inherits Path {
+    in property <color> cor: Tema.texto;
+    in property <length> tamanho: 16px;
+    width: tamanho;
+    height: tamanho;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: cor;
+    stroke-width: 1.6px;
+    fill: transparent;
+}
+
+component Centro inherits VerticalLayout {
+    alignment: center;
+    horizontal-stretch: 0;
+}
+
+component BotaoIcone inherits Rectangle {
+    in property <string> icone;
+    in property <string> dica;
+    in property <bool> habilitado: true;
+    callback clicado();
+    width: 40px;
+    height: 40px;
+    border-radius: 2px;
+    background: ta.has-hover && habilitado ? Tema.linha-suave : transparent;
+    accessible-role: button;
+    accessible-label: dica;
+    Icone {
+        commands: root.icone;
+        cor: root.habilitado ? Tema.suave : Tema.linha;
+    }
+    ta := TouchArea {
+        mouse-cursor: root.habilitado ? pointer : default;
+        clicked => { if (root.habilitado) { root.clicado(); } }
+    }
+}
+
+component BotaoTexto inherits Rectangle {
+    in property <string> texto;
+    in property <string> icone;
+    in property <color> cor: Tema.texto;
+    in property <length> tamanho-fonte: 15px;
+    callback clicado();
+    height: 40px;
+    border-radius: 2px;
+    background: ta.has-hover ? Tema.linha-suave : transparent;
+    accessible-role: button;
+    accessible-label: texto;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        if root.icone != "": Centro {
+            Icone { commands: root.icone; cor: root.cor; }
+        }
+        Text {
+            text: root.texto;
+            color: root.cor;
+            font-size: root.tamanho-fonte;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicado(); }
+    }
+}
+
+component Sobrescrito inherits Text {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 2px;
+    color: Tema.suave;
+}
+
+component TituloSecao inherits Text {
+    font-family: Familias.titulo;
+    font-size: 26px;
+    letter-spacing: 0.6px;
+    color: Tema.texto;
+}
+
+component Nota inherits Text {
+    font-size: 13px;
+    color: Tema.suave;
+    vertical-alignment: center;
+}
+
+component Divisor inherits Rectangle {
+    height: 1px;
+    background: Tema.linha;
+}
+
+export component App inherits Window {
+    title: "Pitágoras";
+    icon: @image-url("../../scripts/gastos-pitagoras.png");
+    min-width: 860px;
+    min-height: 560px;
+    preferred-width: 1200px;
+    preferred-height: 880px;
+    background: Tema.fundo;
+    default-font-family: Familias.texto;
+    default-font-size: 15px;
+
+    // "carregando" | "ok" | "erro" | "vazio"
+    in property <string> situacao: "carregando";
+    in property <string> erro;
+    in property <string> aviso;
+
+    in property <string> rotulo;
+    in property <string> titulo-mes;
+    in property <string> periodo;
+    in property <bool> tem-anterior;
+    in property <bool> tem-proximo;
+    in property <[Aba]> abas;
+
+    in property <string> gasto;
+    in property <string> de-total;
+    in property <float> uso;
+    in property <float> proj-uso;
+    in property <string> saldo-texto;
+    in property <string> saldo-estado;
+    in property <string> prazo;
+    in property <[string]> observacoes;
+    in property <[Kpi]> kpis;
+    in property <[Categoria]> categorias;
+
+    in property <string> ritmo;
+    in property <string> orcamento;
+    in property <float> orc-y;
+    in property <string> ideal-cmd;
+    in property <string> serie-cmd;
+    in property <string> area-cmd;
+    in property <string> proj-cmd;
+    in property <bool> tem-proj;
+    in property <string> proj-valor;
+    in property <float> proj-y;
+    in property <float> ideal-rotulo-y;
+    in property <float> hoje-x;
+    in property <float> hoje-y;
+    in property <string> hoje-rotulo;
+    in property <string> hoje-valor;
+    in property <[Marca]> datas;
+
+    in property <string> zona-texto;
+    in property <[Linha]> lancamentos;
+    in property <string> filtro;
+    in property <[Assinatura]> assinaturas;
+    in property <string> assinaturas-total;
+
+    in-out property <int> aba: 0;
+    in-out property <bool> lancar-aberto: false;
+    in property <bool> lancando: false;
+    in property <string> lancar-erro;
+    in-out property <bool> confirmando-apagar: false;
+
+    callback anterior();
+    callback proximo();
+    callback atualizar();
+    callback novo-mes();
+    callback abrir-web();
+    callback lancar(string);
+    callback apagar-mes();
+    callback alternar-tema();
+    callback filtrar(string);
+    callback redesenhar(float);
+
+    public function abrir-lancar() {
+        root.lancar-aberto = true;
+        entrada.text = "";
+        entrada.focus();
+    }
+
+    public function fechar-lancar() {
+        root.lancar-aberto = false;
+        teclado.focus();
+    }
+
+    teclado := FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if (!root.lancar-aberto && (e.text == "a" || e.text == "A") && !e.modifiers.control && !e.modifiers.alt) {
+                root.abrir-lancar();
+                return accept;
+            }
+            if (root.lancar-aberto && e.text == Key.Escape) {
+                root.fechar-lancar();
+                return accept;
+            }
+            if (e.text == Key.F5) {
+                root.atualizar();
+                return accept;
+            }
+            if (!root.lancar-aberto && e.text == Key.LeftArrow && e.modifiers.alt) {
+                root.anterior();
+                return accept;
+            }
+            if (!root.lancar-aberto && e.text == Key.RightArrow && e.modifiers.alt) {
+                root.proximo();
+                return accept;
+            }
+            reject
+        }
+
+        fl := Flickable {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            content-width: self.width;
+            content-height: max(self.height, pagina.preferred-height);
+
+            pagina := VerticalLayout {
+                width: fl.width;
+                height: max(fl.height, self.preferred-height);
+                alignment: start;
+                padding-top: 28px;
+                padding-bottom: 64px;
+                padding-left: max(32px, (fl.width - 1120px) / 2);
+                padding-right: max(32px, (fl.width - 1120px) / 2);
+
+                // ---------------------------------------------------------- topo
+                HorizontalLayout {
+                    spacing: 16px;
+                    HorizontalLayout {
+                        horizontal-stretch: 1;
+                        alignment: start;
+                        spacing: 2px;
+                        Centro {
+                            BotaoIcone {
+                                icone: Icones.esquerda;
+                                dica: "Mês anterior (Alt+←)";
+                                habilitado: root.tem-anterior;
+                                clicado => { root.anterior(); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            padding-left: 4px;
+                            padding-right: 4px;
+                            Text {
+                                text: root.titulo-mes;
+                                font-family: Familias.titulo;
+                                font-size: 22px;
+                                letter-spacing: 0.4px;
+                                color: Tema.texto;
+                            }
+                            Nota { text: root.periodo; }
+                        }
+                        Centro {
+                            BotaoIcone {
+                                icone: Icones.direita;
+                                dica: "Próximo mês (Alt+→)";
+                                habilitado: root.tem-proximo;
+                                clicado => { root.proximo(); }
+                            }
+                        }
+                        Rectangle { width: 14px; }
+                        Centro {
+                            Rectangle { width: 1px; height: 28px; background: Tema.linha; }
+                        }
+                        Rectangle { width: 6px; }
+                        Centro {
+                            BotaoTexto {
+                                texto: "Novo mês";
+                                icone: Icones.mais;
+                                cor: Tema.suave;
+                                tamanho-fonte: 14px;
+                                clicado => { root.novo-mes(); }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Centro {
+                            Image {
+                                source: @image-url("../../scripts/gastos-pitagoras.png");
+                                width: 44px;
+                                height: 45px;
+                                image-fit: contain;
+                            }
+                        }
+                        Text {
+                            text: "Pitágoras";
+                            font-family: Familias.titulo;
+                            font-size: 24px;
+                            letter-spacing: 1px;
+                            color: Tema.texto;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        horizontal-stretch: 1;
+                        alignment: end;
+                        spacing: 4px;
+                        Centro {
+                            BotaoIcone {
+                                icone: Icones.atualizar;
+                                dica: "Atualizar (F5)";
+                                clicado => { root.atualizar(); }
+                            }
+                        }
+                        Centro {
+                            BotaoIcone {
+                                icone: Tema.escuro ? Icones.sol : Icones.lua;
+                                dica: Tema.escuro ? "Tema claro" : "Tema escuro";
+                                clicado => { root.alternar-tema(); }
+                            }
+                        }
+                        Rectangle { width: 12px; }
+                        Centro {
+                            Rectangle {
+                                height: 44px;
+                                border-radius: 2px;
+                                background: lancar-ta.has-hover ? Tema.primaria.mix(Tema.destaque, 0.88) : Tema.primaria;
+                                accessible-role: button;
+                                accessible-label: "Lançar gasto (A)";
+                                HorizontalLayout {
+                                    padding-left: 20px;
+                                    padding-right: 14px;
+                                    spacing: 10px;
+                                    Centro { Icone { commands: Icones.mais; cor: Tema.sobre-prim; } }
+                                    Text {
+                                        text: "Lançar";
+                                        font-weight: 500;
+                                        color: Tema.sobre-prim;
+                                        vertical-alignment: center;
+                                    }
+                                    Centro {
+                                        Rectangle {
+                                            width: 20px;
+                                            height: 18px;
+                                            border-radius: 3px;
+                                            background: Tema.sobre-prim.with-alpha(0.16);
+                                            Text {
+                                                text: "A";
+                                                font-size: 11px;
+                                                font-weight: 600;
+                                                color: Tema.sobre-prim;
+                                            }
+                                        }
+                                    }
+                                }
+                                lancar-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.abrir-lancar(); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ------------------------------------------------------- abas
+                Rectangle { height: 24px; }
+                HorizontalLayout {
+                    spacing: 36px;
+                    for a[i] in root.abas: Rectangle {
+                        accessible-role: tab;
+                        accessible-label: a.rotulo;
+                        VerticalLayout {
+                            padding-top: 8px;
+                            spacing: 12px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: a.rotulo;
+                                    font-weight: root.aba == i ? 500 : 400;
+                                    color: root.aba == i || aba-ta.has-hover ? Tema.texto : Tema.suave;
+                                    vertical-alignment: center;
+                                }
+                                if a.cont != "": Centro {
+                                    Rectangle {
+                                        height: 18px;
+                                        border-radius: 9px;
+                                        background: a.alerta ? Tema.alerta-bg : Tema.linha;
+                                        HorizontalLayout {
+                                            padding-left: 7px;
+                                            padding-right: 7px;
+                                            Text {
+                                                text: a.cont;
+                                                font-size: 11px;
+                                                font-weight: 600;
+                                                color: a.alerta ? Tema.estouro : Tema.suave;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                height: 2px;
+                                background: root.aba == i ? Tema.destaque : transparent;
+                            }
+                        }
+                        aba-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.aba = i;
+                                if (i == 1) { root.filtrar(""); }
+                            }
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    HorizontalLayout {
+                        spacing: 2px;
+                        padding-bottom: 4px;
+                        Sobrescrito {
+                            text: "IMPORTAR";
+                            vertical-alignment: center;
+                        }
+                        Rectangle { width: 6px; }
+                        Centro { BotaoTexto { texto: "Prints"; icone: Icones.camera; clicado => { root.abrir-web(); } } }
+                        Centro { BotaoTexto { texto: "Extrato"; icone: Icones.baixar; clicado => { root.abrir-web(); } } }
+                        Centro { BotaoTexto { texto: "Bancos"; icone: Icones.banco; clicado => { root.abrir-web(); } } }
+                    }
+                }
+                Divisor { }
+
+                // ---------------------------------------------- estados vazios
+                if root.situacao == "carregando": VerticalLayout {
+                    padding-top: 120px;
+                    Text {
+                        text: "Carregando o mês…";
+                        color: Tema.suave;
+                        horizontal-alignment: center;
+                    }
+                }
+                if root.situacao == "erro": VerticalLayout {
+                    padding-top: 96px;
+                    spacing: 12px;
+                    alignment: center;
+                    Text {
+                        text: "Não consegui falar com o servidor do Pitágoras";
+                        font-family: Familias.titulo;
+                        font-size: 22px;
+                        color: Tema.texto;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: root.erro;
+                        color: Tema.suave;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        BotaoTexto { texto: "Tentar de novo"; icone: Icones.atualizar; clicado => { root.atualizar(); } }
+                    }
+                }
+                if root.situacao == "vazio": VerticalLayout {
+                    padding-top: 96px;
+                    spacing: 8px;
+                    Text {
+                        text: "Nenhum mês cadastrado ainda";
+                        font-family: Familias.titulo;
+                        font-size: 22px;
+                        color: Tema.texto;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: "Crie o primeiro com Novo mês, ou importe a planilha com pitagoras importar.";
+                        color: Tema.suave;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+
+                // ================================================== aba Mês
+                if root.situacao == "ok" && root.aba == 0: VerticalLayout {
+                    alignment: start;
+
+                    // ------------------------------------------------- herói
+                    VerticalLayout {
+                        padding-top: 52px;
+                        spacing: 14px;
+                        Sobrescrito {
+                            text: "GASTO NO MÊS";
+                            horizontal-alignment: center;
+                        }
+                        VerticalLayout {
+                            spacing: 2px;
+                            Text {
+                                text: root.gasto;
+                                font-family: Familias.valor;
+                                font-size: 84px;
+                                color: Tema.texto;
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                text: root.de-total;
+                                font-family: Familias.valor;
+                                font-size: 22px;
+                                color: Tema.suave;
+                                horizontal-alignment: center;
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: center;
+                            padding-top: 6px;
+                            Rectangle {
+                                width: min(560px, fl.width - 64px);
+                                height: 4px;
+                                border-radius: 2px;
+                                background: Tema.linha;
+                                Rectangle {
+                                    x: 0;
+                                    width: parent.width * root.proj-uso;
+                                    border-radius: 2px;
+                                    background: Tema.obs-trilha;
+                                }
+                                Rectangle {
+                                    x: 0;
+                                    width: parent.width * root.uso;
+                                    border-radius: 2px;
+                                    background: Tema.cor-estado(root.saldo-estado);
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 12px;
+                            Text {
+                                text: root.saldo-texto;
+                                font-weight: 500;
+                                color: Tema.cor-estado(root.saldo-estado);
+                            }
+                            Text { text: root.prazo; color: Tema.suave; }
+                        }
+                        VerticalLayout {
+                            padding-top: 4px;
+                            spacing: 4px;
+                            for o in root.observacoes: Text {
+                                text: o;
+                                color: Tema.obs;
+                                font-size: 14px;
+                                font-italic: true;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    // --------------------------------------------- indicadores
+                    Rectangle { height: 44px; }
+                    Divisor { }
+                    HorizontalLayout {
+                        padding-top: 28px;
+                        spacing: 32px;
+                        for k in root.kpis: VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            Sobrescrito { text: k.rotulo; horizontal-alignment: center; }
+                            Text {
+                                text: k.valor;
+                                font-family: Familias.valor;
+                                font-size: 32px;
+                                color: Tema.texto;
+                                horizontal-alignment: center;
+                            }
+                            Nota { text: k.detalhe; horizontal-alignment: center; }
+                        }
+                    }
+
+                    // ---------------------------------------------- categorias
+                    Rectangle { height: 64px; }
+                    HorizontalLayout {
+                        TituloSecao { text: "Orçamento por categoria"; }
+                        Rectangle { horizontal-stretch: 1; }
+                        Nota { text: "Clique numa categoria para ver os lançamentos dela"; }
+                    }
+                    Rectangle { height: 8px; }
+                    for c in root.categorias: Rectangle {
+                        background: cat-ta.has-hover ? Tema.linha-suave : transparent;
+                        accessible-role: button;
+                        accessible-label: c.nome + ": " + c.valores + ", " + c.pct;
+                        VerticalLayout {
+                            padding-top: 14px;
+                            padding-bottom: 14px;
+                            spacing: 10px;
+                            HorizontalLayout {
+                                spacing: 16px;
+                                Text {
+                                    text: c.nome;
+                                    font-weight: 500;
+                                    color: Tema.texto;
+                                    vertical-alignment: center;
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                Text { text: c.valores; color: Tema.suave; vertical-alignment: center; }
+                                if c.tem-proj: Text {
+                                    text: c.proj;
+                                    font-size: 13px;
+                                    font-italic: true;
+                                    color: Tema.obs;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: c.pct;
+                                    min-width: 64px;
+                                    font-family: Familias.valor;
+                                    font-size: 20px;
+                                    color: Tema.cor-estado(c.estado);
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                }
+                                Centro { Icone { commands: Icones.direita; cor: Tema.suave; tamanho: 14px; } }
+                            }
+                            Rectangle {
+                                height: 6px;
+                                border-radius: 3px;
+                                background: Tema.linha;
+                                Rectangle {
+                                    x: 0;
+                                    width: parent.width * c.proj-largura;
+                                    border-radius: 3px;
+                                    background: c.proj-crit ? Tema.obs-estouro : Tema.obs-trilha;
+                                }
+                                Rectangle {
+                                    x: 0;
+                                    width: parent.width * c.largura;
+                                    border-radius: 3px;
+                                    background: Tema.cor-estado(c.estado);
+                                }
+                                Rectangle {
+                                    x: parent.width * 2 / 3;
+                                    y: -4px;
+                                    width: 1px;
+                                    height: 14px;
+                                    background: Tema.texto.with-alpha(0.45);
+                                }
+                                if c.passa: Path {
+                                    x: parent.width - 8px;
+                                    y: -3px;
+                                    width: 8px;
+                                    height: 12px;
+                                    viewbox-width: 8;
+                                    viewbox-height: 12;
+                                    commands: "M0 0L8 6L0 12Z";
+                                    fill: Tema.cor-estado(c.estado);
+                                }
+                            }
+                        }
+                        Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            background: Tema.linha-suave;
+                        }
+                        cat-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.filtrar(c.id);
+                                root.aba = 1;
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-top: 14px;
+                        spacing: 22px;
+                        alignment: end;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Centro { Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Tema.ok; } }
+                            Nota { text: "dentro"; }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Centro { Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Tema.limite; } }
+                            Nota { text: "no limite"; }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Centro { Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Tema.estouro; } }
+                            Nota { text: "estourou"; }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Centro { Rectangle { width: 14px; height: 6px; border-radius: 3px; background: Tema.obs-trilha; } }
+                            Nota { text: "projeção"; }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Centro { Rectangle { width: 1px; height: 12px; background: Tema.texto.with-alpha(0.45); } }
+                            Nota { text: "100% do orçado"; }
+                        }
+                    }
+
+                    // ------------------------------------------------- queima
+                    Rectangle { height: 64px; }
+                    HorizontalLayout {
+                        TituloSecao { text: "Queima do mês"; }
+                        Rectangle { horizontal-stretch: 1; }
+                        Nota { text: root.ritmo; }
+                    }
+                    Rectangle { height: 16px; }
+                    grafico := Rectangle {
+                        height: 240px;
+                        init => { root.redesenhar(self.width / 1px); }
+                        changed width => { root.redesenhar(self.width / 1px); }
+                        Rectangle { y: parent.height * root.orc-y; height: 1px; background: Tema.linha; }
+                        Rectangle { y: parent.height * 236 / 240; height: 1px; background: Tema.linha; }
+                        Rectangle {
+                            x: parent.width * root.hoje-x;
+                            y: parent.height * root.orc-y;
+                            width: 1px;
+                            height: parent.height * (236 / 240 - root.orc-y);
+                            background: Tema.linha;
+                        }
+                        Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: grafico.width / 1px;
+                            viewbox-height: 240;
+                            commands: root.area-cmd;
+                            fill: Tema.ok.with-alpha(0.14);
+                        }
+                        Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: grafico.width / 1px;
+                            viewbox-height: 240;
+                            commands: root.ideal-cmd;
+                            stroke: Tema.destaque;
+                            stroke-width: 1.5px;
+                            fill: transparent;
+                        }
+                        if root.tem-proj: Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: grafico.width / 1px;
+                            viewbox-height: 240;
+                            commands: root.proj-cmd;
+                            stroke: Tema.obs;
+                            stroke-width: 1.5px;
+                            fill: transparent;
+                        }
+                        Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: grafico.width / 1px;
+                            viewbox-height: 240;
+                            commands: root.serie-cmd;
+                            stroke: Tema.ok;
+                            stroke-width: 2px;
+                            fill: transparent;
+                        }
+                        Rectangle {
+                            x: parent.width * root.hoje-x - 6px;
+                            y: parent.height * root.hoje-y - 6px;
+                            width: 12px;
+                            height: 12px;
+                            border-radius: 6px;
+                            background: Tema.ok;
+                            border-width: 2px;
+                            border-color: Tema.fundo;
+                        }
+                        Nota {
+                            x: 0;
+                            y: parent.height * root.orc-y - 22px;
+                            text: root.orcamento;
+                        }
+                        Nota {
+                            x: parent.width * 0.4;
+                            y: parent.height * root.ideal-rotulo-y - 26px;
+                            text: "ritmo ideal";
+                        }
+                        hoje := VerticalLayout {
+                            width: self.preferred-width;
+                            height: self.preferred-height;
+                            x: root.hoje-x > 0.78 ? parent.width * root.hoje-x - 14px - self.preferred-width : parent.width * root.hoje-x + 14px;
+                            y: root.hoje-y > 0.55 ? parent.height * root.hoje-y - 10px - self.preferred-height : parent.height * root.hoje-y + 8px;
+                            Nota { text: root.hoje-rotulo; }
+                            Text {
+                                text: root.hoje-valor;
+                                font-family: Familias.valor;
+                                font-size: 20px;
+                                color: Tema.texto;
+                            }
+                        }
+                        if root.tem-proj: VerticalLayout {
+                            width: self.preferred-width;
+                            height: self.preferred-height;
+                            x: parent.width - self.preferred-width;
+                            y: parent.height * root.proj-y + 22px;
+                            Text {
+                                text: "projeção";
+                                font-size: 13px;
+                                font-italic: true;
+                                color: Tema.obs;
+                                horizontal-alignment: right;
+                            }
+                            Text {
+                                text: root.proj-valor;
+                                font-size: 14px;
+                                color: Tema.obs;
+                                horizontal-alignment: right;
+                            }
+                        }
+                    }
+                    Rectangle { height: 12px; }
+                    HorizontalLayout {
+                        alignment: space-between;
+                        for d in root.datas: Nota { text: d.texto; }
+                    }
+
+                    // ------------------------------------------- zona de risco
+                    Rectangle { height: 72px; }
+                    Divisor { }
+                    HorizontalLayout {
+                        padding-top: 22px;
+                        spacing: 24px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            Text { text: "Zona de risco"; font-weight: 500; color: Tema.estouro; }
+                            Nota { text: root.zona-texto; wrap: word-wrap; }
+                        }
+                        if root.confirmando-apagar: Centro {
+                            BotaoTexto {
+                                texto: "Cancelar";
+                                cor: Tema.suave;
+                                clicado => { root.confirmando-apagar = false; }
+                            }
+                        }
+                        Centro {
+                            Rectangle {
+                                height: 40px;
+                                border-width: 1px;
+                                border-color: Tema.estouro;
+                                border-radius: 2px;
+                                background: root.confirmando-apagar ? Tema.estouro : (apagar-ta.has-hover ? Tema.alerta-bg : transparent);
+                                HorizontalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    spacing: 8px;
+                                    Centro { Icone { commands: Icones.lixo; cor: root.confirmando-apagar ? Tema.fundo : Tema.estouro; } }
+                                    Text {
+                                        text: root.confirmando-apagar ? "Confirmar: apagar " + root.rotulo : "Apagar " + root.rotulo;
+                                        font-size: 14px;
+                                        font-weight: 500;
+                                        color: root.confirmando-apagar ? Tema.fundo : Tema.estouro;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                apagar-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        if (root.confirmando-apagar) {
+                                            root.confirmando-apagar = false;
+                                            root.apagar-mes();
+                                        } else {
+                                            root.confirmando-apagar = true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ========================================== aba Lançamentos
+                if root.situacao == "ok" && root.aba == 1: VerticalLayout {
+                    padding-top: 40px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        TituloSecao { text: "Lançamentos do mês"; }
+                        if root.filtro != "": Centro {
+                            Rectangle {
+                                height: 28px;
+                                border-radius: 14px;
+                                background: Tema.linha;
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 8px;
+                                    spacing: 6px;
+                                    Text { text: root.filtro; font-size: 13px; color: Tema.texto; vertical-alignment: center; }
+                                    Centro { Icone { commands: Icones.fechar; tamanho: 12px; cor: Tema.suave; } }
+                                }
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.filtrar(""); }
+                                }
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    Rectangle { height: 8px; }
+                    HorizontalLayout {
+                        spacing: 16px;
+                        padding-bottom: 8px;
+                        Sobrescrito { text: "DATA"; width: 56px; }
+                        Sobrescrito { text: "NOME"; horizontal-stretch: 1; }
+                        Sobrescrito { text: "CATEGORIA"; width: 150px; }
+                        Sobrescrito { text: "MEIO"; width: 70px; }
+                        Sobrescrito { text: "VALOR"; width: 120px; horizontal-alignment: right; }
+                    }
+                    Divisor { }
+                    for l in root.lancamentos: VerticalLayout {
+                        HorizontalLayout {
+                            spacing: 16px;
+                            padding-top: 12px;
+                            padding-bottom: 12px;
+                            Text { text: l.data; width: 56px; color: Tema.suave; }
+                            Text { text: l.nome; horizontal-stretch: 1; min-width: 120px; overflow: elide; color: Tema.texto; }
+                            Text { text: l.categoria; width: 150px; overflow: elide; color: Tema.suave; }
+                            Text { text: l.meio; width: 70px; color: Tema.suave; }
+                            Text { text: l.valor; width: 120px; horizontal-alignment: right; color: Tema.texto; }
+                        }
+                        Rectangle { height: 1px; background: Tema.linha-suave; }
+                    }
+                    if root.lancamentos.length == 0: Text {
+                        text: "Nenhum lançamento aqui.";
+                        color: Tema.suave;
+                    }
+                }
+
+                // ========================================== aba Assinaturas
+                if root.situacao == "ok" && root.aba == 2: VerticalLayout {
+                    padding-top: 40px;
+                    spacing: 8px;
+                    TituloSecao { text: "Assinaturas recorrentes"; }
+                    Nota { text: "Lançadas sozinhas a cada Novo mês, cada uma com o seu IOF."; }
+                    Rectangle { height: 12px; }
+                    Divisor { }
+                    for s in root.assinaturas: VerticalLayout {
+                        HorizontalLayout {
+                            spacing: 16px;
+                            padding-top: 12px;
+                            padding-bottom: 12px;
+                            Text { text: s.nome; horizontal-stretch: 1; overflow: elide; color: Tema.texto; }
+                            Nota { text: s.iof; }
+                            Text { text: s.valor; width: 120px; horizontal-alignment: right; color: Tema.texto; }
+                        }
+                        Rectangle { height: 1px; background: Tema.linha-suave; }
+                    }
+                    HorizontalLayout {
+                        padding-top: 12px;
+                        Text { text: "Total"; font-weight: 500; color: Tema.texto; horizontal-stretch: 1; }
+                        Text { text: root.assinaturas-total; font-family: Familias.valor; font-size: 22px; color: Tema.texto; }
+                    }
+                }
+
+                // ================================ abas ainda só no painel web
+                if root.situacao == "ok" && root.aba >= 3: VerticalLayout {
+                    padding-top: 96px;
+                    spacing: 12px;
+                    Text {
+                        text: root.aba == 3 ? "Investir" : "Relatório";
+                        font-family: Familias.titulo;
+                        font-size: 26px;
+                        color: Tema.texto;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: "Esta aba ainda não foi trazida para o cliente. Ela continua no painel web.";
+                        color: Tema.suave;
+                        horizontal-alignment: center;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        BotaoTexto { texto: "Abrir no painel web"; icone: Icones.externo; clicado => { root.abrir-web(); } }
+                    }
+                }
+            }
+        }
+
+        // ------------------------------------------------------------ aviso
+        if root.aviso != "": Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - self.height - 24px;
+            height: 40px;
+            border-radius: 2px;
+            background: Tema.primaria;
+            HorizontalLayout {
+                padding-left: 18px;
+                padding-right: 18px;
+                Text { text: root.aviso; color: Tema.sobre-prim; vertical-alignment: center; }
+            }
+        }
+
+        // ---------------------------------------------------- caixa Lançar
+        Rectangle {
+            visible: root.lancar-aberto;
+            background: #1A1D1999;
+            TouchArea { clicked => { root.fechar-lancar(); } }
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: parent.height * 0.18;
+                width: min(600px, parent.width - 64px);
+                border-radius: 4px;
+                background: Tema.fundo;
+                border-width: 1px;
+                border-color: Tema.linha;
+                TouchArea { }
+                VerticalLayout {
+                    padding: 28px;
+                    spacing: 12px;
+                    Text {
+                        text: "Lançar gasto";
+                        font-family: Familias.titulo;
+                        font-size: 24px;
+                        color: Tema.texto;
+                    }
+                    Nota {
+                        text: "Uma linha: nome, valor e categoria. Acrescente cartao para lançar no cartão.";
+                        wrap: word-wrap;
+                    }
+                    Rectangle {
+                        height: 48px;
+                        border-radius: 2px;
+                        border-width: 1px;
+                        border-color: entrada.has-focus ? Tema.destaque : Tema.linha;
+                        background: Tema.cartao;
+                        entrada := TextInput {
+                            x: 14px;
+                            width: parent.width - 28px;
+                            height: parent.height;
+                            font-size: 17px;
+                            color: Tema.texto;
+                            selection-background-color: Tema.destaque.with-alpha(0.4);
+                            vertical-alignment: center;
+                            single-line: true;
+                            read-only: root.lancando;
+                            accepted => { root.lancar(self.text); }
+                        }
+                        if entrada.text == "": Text {
+                            x: 14px;
+                            text: "padaria 18,50 lazer";
+                            font-size: 17px;
+                            color: Tema.suave.with-alpha(0.6);
+                            vertical-alignment: center;
+                        }
+                    }
+                    if root.lancar-erro != "": Text {
+                        text: root.lancar-erro;
+                        font-size: 14px;
+                        color: Tema.estouro;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 8px;
+                        padding-top: 4px;
+                        BotaoTexto { texto: "Cancelar"; cor: Tema.suave; clicado => { root.fechar-lancar(); } }
+                        Rectangle {
+                            height: 40px;
+                            border-radius: 2px;
+                            background: Tema.primaria;
+                            opacity: root.lancando ? 0.6 : 1;
+                            HorizontalLayout {
+                                padding-left: 18px;
+                                padding-right: 18px;
+                                Text {
+                                    text: root.lancando ? "Lançando…" : "Lançar";
+                                    font-weight: 500;
+                                    color: Tema.sobre-prim;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { if (!root.lancando) { root.lancar(entrada.text); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

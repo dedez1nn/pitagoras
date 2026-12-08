@@ -32,6 +32,22 @@ sed "s|^GASTOS_RAIZ=.*|GASTOS_RAIZ=\"\${GASTOS_RAIZ:-$RAIZ}\"|" \
 chmod +x "$BIN/pitagoras"
 info "comando: $BIN/pitagoras"
 
+# ------------------------------------------------ cliente nativo (opcional)
+# A janela do Pitágoras em Rust (cliente/). Só compila se houver cargo; sem
+# ele, o menu e a barra continuam abrindo o painel no navegador. A primeira
+# compilação leva alguns minutos; as seguintes, segundos.
+if command -v cargo >/dev/null 2>&1; then
+    info "compilando o cliente nativo (cliente/)..."
+    if cargo build --release --manifest-path "$RAIZ/cliente/Cargo.toml" --quiet; then
+        install -m 755 "$RAIZ/cliente/target/release/pitagoras-cliente" "$BIN/pitagoras-cliente"
+        info "cliente: $BIN/pitagoras-cliente"
+    else
+        info "cliente: a compilação falhou, o menu segue abrindo o painel web"
+    fi
+else
+    info "cliente: cargo não encontrado, o menu segue abrindo o painel web"
+fi
+
 # --------------------------------------------- entrada no menu (Linux)
 # Registra "Pitágoras" no menu de aplicativos de qualquer ambiente gráfico
 # (GNOME, KDE, XFCE...) — não depende de Waybar nem de Hyprland. O painel

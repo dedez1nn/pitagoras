@@ -36,6 +36,18 @@ if ! curl -sf -o /dev/null --max-time 1 "$URL"; then
     fi
 fi
 
+# Cliente nativo (cliente/, Rust + Slint): é a janela padrão quando está
+# instalado. Usa uma fração da memória de uma janela de navegador e fala com o
+# mesmo servidor que acabou de ser garantido acima. GASTOS_WEB=1 força o painel
+# no navegador, que ainda tem as abas que o cliente não trouxe (Investir,
+# Relatório, importações).
+CLIENTE="${GASTOS_CLIENTE:-$HOME/.local/bin/pitagoras-cliente}"
+[ -x "$CLIENTE" ] || CLIENTE="$(command -v pitagoras-cliente 2>/dev/null || true)"
+if [ -z "${GASTOS_WEB:-}" ] && [ -n "$CLIENTE" ] && [ -x "$CLIENTE" ]; then
+    GASTOS_PORTA="$PORTA" setsid "$CLIENTE" >/dev/null 2>&1 &
+    exit 0
+fi
+
 # O --class é passado por educação, mas Chromium/Brave no Wayland ignoram ele
 # no modo --app e derivam o app_id do host da URL (brave-127.0.0.1__-Default).
 # Só importa pra quem usa a integração opcional de Hyprland: é essa classe
