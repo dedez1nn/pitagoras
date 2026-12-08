@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from . import ciclo as ciclo_mod
-from . import csv_import, db, indicadores, juros, ods_export, ods_import, pluggy, reincidencia, relatorio, sincronizar
+from . import acoes, csv_import, db, indicadores, juros, ods_export, ods_import, pluggy, reincidencia, relatorio, sincronizar
 from .config import DIA_FECHAMENTO, DIA_VENCIMENTO, OCULTO_FLAG, PORTA_PAINEL
 from .money import fmt
 from .money import parse as parse_money
@@ -53,30 +53,14 @@ def _mes_alvo(con, rotulo: str | None):
 
 def cmd_add(args, con) -> int:
     cores = C(sys.stdout.isatty() and not args.json)
-    cats = db.listar_categorias(con)
-    mapa = mapa_categorias(cats)
-    nomes = {c["id"]: c["nome"] for c in cats}
-
-    l = parse_linha(
-        " ".join(args.linha), mapa,
-        sugerir=lambda n: db.sugerir_categoria(con, n),
-    )
-
-    if l.valor_cents is None:
-        return _erro("faltou o valor. Ex: `gastos add lanchonete 23,45 lazer`", args)
-    if not l.nome:
-        return _erro("faltou o nome. Ex: `gastos add lanchonete 23,45 lazer`", args)
-    if not l.categoria_id:
-        return _erro(
-            "não deu pra descobrir a categoria — informe uma de: "
-            + ", ".join(nomes.values()), args)
-
-    lanc_id = db.inserir_lancamento(
-        con, l.data, l.nome, l.categoria_id, l.valor_cents, l.iof_cents, meio=l.meio
-    )
+    try:
+        r = acoes.lancar_linha(con, " ".join(args.linha))
+    except acoes.Recusado as e:
+        return _erro(str(e), args)
     con.commit()
 
-    c = db.mes_do_lancamento(con, lanc_id)
+    l, c = r.linha, r.mes
+    nomes = {k["id"]: k["nome"] for k in db.listar_categorias(con)}
     tot = db.totais_mes(con, c["id"])
 
     marca_json = " (categoria inferida)" if l.inferida else ""
@@ -87,9 +71,9 @@ def cmd_add(args, con) -> int:
 
     if args.json:
         print(json.dumps({
-            "ok": True, "id": lanc_id, "nome": l.nome,
+            "ok": True, "id": r.id, "nome": l.nome,
             "valor_cents": l.valor_cents, "categoria": l.categoria_id,
-            "data": l.data.isoformat(), "inferida": l.inferida,
+            "data": r.data.isoformat(), "inferida": l.inferida,
             "mes": c["rotulo"], "total_mes_cents": tot["total_cents"],
             # Texto já formatado, para o script do rofi não ter que
             # reimplementar a formatação de moeda em pt-BR no shell.
@@ -99,7 +83,7 @@ def cmd_add(args, con) -> int:
 
     marca = f" {cores.D}(categoria inferida){cores.R}" if l.inferida else ""
     print(f"{cores.G}✓{cores.R} {l.nome} · {fmt(l.valor_cents)} · "
-          f"{nomes[l.categoria_id]}{marca} · {l.data.strftime('%d/%m')}")
+          f"{nomes[l.categoria_id]}{marca} · {r.data.strftime('%d/%m')}")
     print(f"  {cores.D}{c['rotulo']}: {fmt(tot['total_cents'])} de "
           f"{fmt(tot['recebimento_cents'])} ({tot['pct']:.0f}%){cores.R}")
     return 0
@@ -363,34 +347,18 @@ def cmd_mes(args, con) -> int:
         return 0
 
     if args.acao == "novo":
-        if not args.rotulo:
-            return _erro("informe o rótulo. Ex: `gastos mes novo Set-26` (ou `setembro`)", args)
-        rotulo = ciclo_mod.normalizar_rotulo(args.rotulo)
-        if rotulo is None:
-            return _erro(
-                f"não reconheci o mês {args.rotulo!r} — use o nome do mês "
-                "(abreviado ou por extenso), com ano opcional. Ex: `Set-26`, "
-                "`setembro`, `setembro-2026`", args)
-        if db.obter_mes(con, rotulo):
-            return _erro(f"mês {rotulo} já existe", args)
-        rec = parse_money(args.recebimento) if args.recebimento else None
-        if rec is None:
-            ult = con.execute("SELECT recebimento_cents FROM ciclo ORDER BY fim DESC LIMIT 1").fetchone()
-            rec = ult["recebimento_cents"] if ult else 0
-        mid = db.criar_mes(con, rotulo, rec)
-        if args.recebimento:   # digitado: a sincronização não recalcula
-            con.execute("UPDATE ciclo SET recebimento_manual = 1 WHERE id = ?", (mid,))
-        c = db.obter_mes(con, rotulo)
-        inicio = date.fromisoformat(c["inicio"])
-        criados = db.lancar_assinaturas(con, mid, inicio)
-        criados_parc = db.lancar_parcelamentos(con, mid, inicio)
+        try:
+            r = acoes.novo_mes(con, args.rotulo, args.recebimento)
+        except acoes.Recusado as e:
+            return _erro(str(e), args)
         con.commit()
-        print(f"mês {rotulo} criado: {c['inicio']} → {c['fim']}, "
-              f"recebimento {fmt(rec)}")
-        if criados:
-            print(f"  {len(criados)} assinaturas lançadas automaticamente")
-        if criados_parc:
-            print(f"  {len(criados_parc)} parcelas lançadas automaticamente")
+        c = r.mes
+        print(f"mês {c['rotulo']} criado: {c['inicio']} → {c['fim']}, "
+              f"recebimento {fmt(c['recebimento_cents'])}")
+        if r.assinaturas:
+            print(f"  {len(r.assinaturas)} assinaturas lançadas automaticamente")
+        if r.parcelas:
+            print(f"  {len(r.parcelas)} parcelas lançadas automaticamente")
         return 0
 
     if args.acao == "recebimento":

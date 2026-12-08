@@ -103,6 +103,28 @@ class Painel(unittest.TestCase):
         self.assertFalse(r["ok"])
         self.assertIn("valor", r["erro"])
 
+    # -------------------------------------------------------- mês novo
+
+    def test_cria_mes_com_recebimento_fixo(self):
+        st, r = self._post("/api/mes", {"rotulo": "dezembro-2026", "recebimento": "2000"})
+        self.assertEqual(st, 200, r)
+        self.assertEqual(r["estado"]["mes"]["rotulo"], "Dez-26")
+        with db.sessao() as con:
+            mes = db.obter_mes(con, "Dez-26")
+        self.assertEqual((mes["recebimento_cents"], mes["recebimento_manual"]), (200000, 1))
+
+    def test_mes_sem_recebimento_herda(self):
+        st, r = self._post("/api/mes", {"rotulo": "Dez-26", "recebimento": ""})
+        self.assertEqual(st, 200, r)
+        with db.sessao() as con:
+            mes = db.obter_mes(con, "Dez-26")
+        self.assertEqual((mes["recebimento_cents"], mes["recebimento_manual"]), (100000, 0))
+
+    def test_mes_existente_responde_400(self):
+        st, r = self._post("/api/mes", {"rotulo": "Out-26"})
+        self.assertEqual(st, 400)
+        self.assertIn("já existe", r["erro"])
+
 
 if __name__ == "__main__":
     unittest.main()

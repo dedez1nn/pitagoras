@@ -23,10 +23,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import ciclo as ciclo_mod
-from . import csv_import, db, indicadores, juros, pluggy, print_import, relatorio, sincronizar
+from . import acoes, csv_import, db, indicadores, juros, pluggy, print_import, relatorio, sincronizar
 from .config import DIA_FECHAMENTO, DIA_VENCIMENTO, PORTA_PAINEL, WALLPAPERS_DIR, WALLPAPER_ESCOLHIDO
 from .money import parse as parse_money
-from .parser import mapa_categorias, parse_linha
 
 RAIZ_UI = Path(__file__).parent / "ui"
 HYPRPAPER = Path.home() / ".config/hypr/hyprpaper.conf"
@@ -240,41 +239,26 @@ class Handler(BaseHTTPRequestHandler):
 
         if u.path == "/api/lancamento":
             with db.sessao() as con:
-                cats = db.listar_categorias(con)
                 if dados.get("linha"):
-                    l = parse_linha(
-                        dados["linha"], mapa_categorias(cats),
-                        sugerir=lambda n: db.sugerir_categoria(con, n),
-                    )
-                    if not l.completo:
-                        falta = ("valor" if l.valor_cents is None else
-                                 "nome" if not l.nome else "categoria")
-                        return self._json({"ok": False, "erro": f"faltou informar: {falta}"}, 400)
-                    nome, valor, cat = l.nome, l.valor_cents, l.categoria_id
-                    quando, iof, meio = l.data, l.iof_cents, l.meio
-                    if not l.data_explicita and dados.get("mes"):
-                        alvo = db.obter_mes(con, dados["mes"])
-                        if alvo:
-                            # Encaixa no período do meio: conta e cartão
-                            # contam o mesmo mês em intervalos diferentes.
-                            if meio == "cartao":
-                                inicio, fim = date.fromisoformat(alvo["inicio"]), date.fromisoformat(alvo["fim"])
-                            else:
-                                inicio, fim = db.intervalo_conta(con, alvo)
-                            quando = min(max(quando, inicio), fim)
-                else:
                     try:
-                        nome = str(dados["nome"]).strip()
-                        valor = parse_money(dados["valor"])
-                        cat = str(dados["categoria"])
-                        iof = parse_money(dados.get("iof") or 0)
-                        quando = (date.fromisoformat(dados["data"])
-                                  if dados.get("data") else date.today())
-                        meio = "cartao" if str(dados.get("meio") or "") in ("cartao", "cartão") else "conta"
-                    except (KeyError, ValueError) as e:
-                        return self._json({"ok": False, "erro": f"campo inválido: {e}"}, 400)
+                        r = acoes.lancar_linha(con, dados["linha"], dados.get("mes"))
+                    except acoes.Recusado as e:
+                        return self._json({"ok": False, "erro": str(e)}, 400)
+                    return self._json({"ok": True, "id": r.id, "estado": _estado(con, r.mes["rotulo"])})
 
-                if not any(c["id"] == cat for c in cats):
+                # Campos separados: só o aporte do investimento usa.
+                try:
+                    nome = str(dados["nome"]).strip()
+                    valor = parse_money(dados["valor"])
+                    cat = str(dados["categoria"])
+                    iof = parse_money(dados.get("iof") or 0)
+                    quando = (date.fromisoformat(dados["data"])
+                              if dados.get("data") else date.today())
+                    meio = "cartao" if str(dados.get("meio") or "") in ("cartao", "cartão") else "conta"
+                except (KeyError, ValueError) as e:
+                    return self._json({"ok": False, "erro": f"campo inválido: {e}"}, 400)
+
+                if not any(c["id"] == cat for c in db.listar_categorias(con)):
                     return self._json({"ok": False, "erro": f"categoria desconhecida: {cat}"}, 400)
 
                 novo = db.inserir_lancamento(con, quando, nome, cat, valor, iof, meio=meio)
@@ -408,38 +392,11 @@ class Handler(BaseHTTPRequestHandler):
 
         if u.path == "/api/mes":
             with db.sessao() as con:
-                bruto = str(dados.get("rotulo") or "").strip()
-                if not bruto:
-                    return self._json({"ok": False, "erro": "informe o rótulo, ex: Set-26"}, 400)
-                rotulo = ciclo_mod.normalizar_rotulo(bruto)
-                if rotulo is None:
-                    return self._json({"ok": False, "erro": f"não reconheci o mês {bruto!r}"}, 400)
-                if db.obter_mes(con, rotulo):
-                    return self._json({"ok": False, "erro": f"mês {rotulo} já existe"}, 400)
-
-                if dados.get("recebimento"):
-                    try:
-                        rec = parse_money(dados["recebimento"])
-                    except ValueError as e:
-                        return self._json({"ok": False, "erro": str(e)}, 400)
-                else:
-                    ult = con.execute(
-                        "SELECT recebimento_cents FROM ciclo ORDER BY fim DESC LIMIT 1"
-                    ).fetchone()
-                    rec = ult["recebimento_cents"] if ult else 0
-
                 try:
-                    mid = db.criar_mes(con, rotulo, rec)
-                except ValueError as e:
+                    r = acoes.novo_mes(con, dados.get("rotulo"), dados.get("recebimento"))
+                except acoes.Recusado as e:
                     return self._json({"ok": False, "erro": str(e)}, 400)
-                if dados.get("recebimento"):   # digitado: a sincronização não recalcula
-                    con.execute("UPDATE ciclo SET recebimento_manual = 1 WHERE id = ?", (mid,))
-
-                c = db.obter_mes(con, rotulo)
-                inicio = date.fromisoformat(c["inicio"])
-                db.lancar_assinaturas(con, mid, inicio)
-                db.lancar_parcelamentos(con, mid, inicio)
-                return self._json({"ok": True, "estado": _estado(con, rotulo)})
+                return self._json({"ok": True, "estado": _estado(con, r.mes["rotulo"])})
 
         if u.path == "/api/parcela":
             with db.sessao() as con:

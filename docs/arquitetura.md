@@ -42,6 +42,10 @@ não mudaram: continuam somando por `ciclo_id`.
                         └────┬─────┘            └─────┬──────┘
                              └──────────┬─────────────┘
                                         ▼
+                                 ┌─────────────┐
+   casos de uso                  │  acoes.py   │
+                                 └──────┬──────┘
+                                        ▼
               ┌──────────────────────────────────────────────┐
    domínio    │  money   ciclo   parser   juros   indicadores │
               └──────────────────────┬───────────────────────┘
@@ -56,10 +60,16 @@ não mudaram: continuam somando por `ciclo_id`.
 ```
 
 As superfícies não têm lógica de domínio própria: o rofi chama
-`pitagoras add --json`, o painel fala com `server.py` (que usa exatamente o
-mesmo parser e as mesmas agregações que a CLI), e uma barra de status chama
-`pitagoras status --json`. Um comportamento corrigido num lugar vale em
+`pitagoras add --json`, o painel fala com `server.py`, e uma barra de status
+chama `pitagoras status --json`. Um comportamento corrigido num lugar vale em
 todas.
+
+`cli.py` e `server.py` só traduzem: argumentos ou JSON na entrada, texto ou
+JSON na saída. Interpretar o que foi digitado, recusar o que não faz sentido
+e gravar fica em `acoes.py`, que as duas chamam. Quando cada uma tinha a sua
+cópia, elas divergiram: o painel ignorava `cartao` na linha e gravava o gasto
+como conta. Hoje passam por lá lançar uma linha e criar um mês; o resto migra
+conforme for mexido.
 
 `pitagoras status --json` devolve o estado do mês de forma neutra — números
 e um `estado` semântico (`good`/`warn`/`crit`/`vazio`/`oculto`), sem glifo
@@ -83,6 +93,7 @@ waybar), mantido só até toda instalação ter migrado para `status`; ver
 | `ods_import.py` | planilha → banco |
 | `ods_export.py` | banco → planilha, com fórmulas vivas |
 | `csv_import.py` | extrato bancário (Inter, Nubank) → banco |
+| `acoes.py` | casos de uso comuns à CLI e ao painel (lançar, criar mês) |
 | `cli.py` | todos os comandos |
 | `server.py` | rotas do painel |
 | `ui/index.html` | o painel |

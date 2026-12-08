@@ -322,21 +322,36 @@ def criar_mes(
     return mes_id
 
 
-def garantir_mes_por_rotulo(con: sqlite3.Connection, rotulo: str) -> sqlite3.Row:
-    """Devolve o mês pelo rótulo, criando-o se preciso, herdando o orçamento
-    anterior e lançando assinaturas/parcelamentos, como `gastos mes novo`."""
-    existente = obter_mes(con, rotulo)
-    if existente:
-        return existente
-    ultimo = con.execute(
-        "SELECT recebimento_cents FROM ciclo ORDER BY fim DESC LIMIT 1"
-    ).fetchone()
-    mes_id = criar_mes(con, rotulo, ultimo["recebimento_cents"] if ultimo else 0)
+def abrir_mes(
+    con: sqlite3.Connection, rotulo: str, recebimento_cents: int | None = None,
+) -> tuple[sqlite3.Row, list, list]:
+    """Cria o mês pronto para uso: herda o orçamento do anterior e lança as
+    assinaturas e as parcelas que caem nele. É o único caminho de um mês novo
+    (CLI, painel e lançamento num mês inédito).
+
+    Sem recebimento, herda o do último mês e a sincronização pode recalculá-lo
+    pelas entradas de renda; um valor informado fica fixo.
+
+    Devolve (mês, assinaturas lançadas, parcelas lançadas).
+    """
+    if recebimento_cents is None:
+        ultimo = con.execute(
+            "SELECT recebimento_cents FROM ciclo ORDER BY fim DESC LIMIT 1"
+        ).fetchone()
+        mes_id = criar_mes(con, rotulo, ultimo["recebimento_cents"] if ultimo else 0)
+    else:
+        mes_id = criar_mes(con, rotulo, recebimento_cents)
+        con.execute("UPDATE ciclo SET recebimento_manual = 1 WHERE id = ?", (mes_id,))
     novo = obter_mes(con, rotulo)
     inicio = date.fromisoformat(novo["inicio"])
-    lancar_assinaturas(con, mes_id, inicio)
-    lancar_parcelamentos(con, mes_id, inicio)
-    return novo  # type: ignore[return-value]
+    assinaturas = lancar_assinaturas(con, mes_id, inicio)
+    parcelas = lancar_parcelamentos(con, mes_id, inicio)
+    return novo, assinaturas, parcelas  # type: ignore[return-value]
+
+
+def garantir_mes_por_rotulo(con: sqlite3.Connection, rotulo: str) -> sqlite3.Row:
+    """Devolve o mês pelo rótulo, criando-o (como `mes novo`) se preciso."""
+    return obter_mes(con, rotulo) or abrir_mes(con, rotulo)[0]
 
 
 def garantir_mes_para_data(con: sqlite3.Connection, d: date) -> sqlite3.Row:
