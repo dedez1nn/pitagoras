@@ -686,8 +686,12 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // Mesmo app_id da janela web antiga: as regras de janela que já casam com
     // "gastos-painel" (flutuar, tamanho) continuam valendo para o cliente.
-    slint::set_xdg_app_id("gastos-painel")?;
+    // Precisa da plataforma já escolhida (App::new) e da janela ainda não
+    // mostrada (app.run).
     let app = App::new()?;
+    if let Err(e) = slint::set_xdg_app_id("gastos-painel") {
+        eprintln!("app_id: {e}");
+    }
     app.global::<Tema>().set_escuro(ler_tema_escuro());
 
     app.on_atualizar({
