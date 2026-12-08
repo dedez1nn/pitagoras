@@ -1,15 +1,16 @@
-"""Meses (criar, recebimento, apagar) e assinaturas."""
+"""Meses (criar, recebimento, apagar), orçamento e assinaturas."""
 
 from __future__ import annotations
 
+import json
 import sys
 from datetime import date
 
 from .. import ciclo as ciclo_mod
-from .. import acoes, db, sincronizar
+from .. import acoes, db, orcamento, sincronizar
 from ..money import parse as parse_money
 from ..money import fmt
-from ..parser import parse_linha
+from ..parser import _slug, mapa_categorias, parse_linha
 from .comum import C, _erro, _mes_alvo
 
 
@@ -143,6 +144,64 @@ def cmd_assinaturas(args, con) -> int:
     return 1
 
 
+def cmd_orcamento(args, con) -> int:
+    """Orçado x real e a divisão sugerida; `definir` e `aplicar` mudam."""
+    cores = C(sys.stdout.isatty() and not args.json)
+    mes = _mes_alvo(con, args.mes)
+    sug = orcamento.sugerir(con, mes)
+
+    if args.acao == "definir":
+        if not (args.categoria and args.pct):
+            return _erro("informe a categoria e a porcentagem. Ex: `orcamento definir lazer 40`", args)
+        cat = mapa_categorias(db.listar_categorias(con)).get(_slug(args.categoria))
+        try:
+            pct = float(args.pct.rstrip("%").replace(",", "."))
+            meses = orcamento.definir(con, cat or args.categoria, pct, mes)
+        except ValueError as e:
+            return _erro(str(e), args)
+        con.commit()
+        total = orcamento.soma(con, mes)
+        print(f"{cat or args.categoria}: {pct:g}% em {', '.join(meses)}")
+        if round(total, 1) != 100:
+            falta = 100 - total
+            print(f"{cores.Y}a divisão de {mes['rotulo']} soma {total:g}%: "
+                  f"{'sobram' if falta > 0 else 'passam'} {abs(falta):g} pontos{cores.R}")
+        return 0
+
+    if args.acao == "aplicar":
+        try:
+            meses = orcamento.aplicar(con, sug, mes)
+        except ValueError as e:
+            return _erro(str(e), args)
+        con.commit()
+        print(f"divisão sugerida aplicada em {', '.join(meses)}")
+        return 0
+
+    if args.json:
+        print(json.dumps(sug, ensure_ascii=False))
+        return 0
+    if not sug["meses_base"]:
+        print("ainda não há mês fechado e completo para comparar")
+        return 0
+
+    print(f"{cores.B}Orçamento de {sug['mes']}{cores.R} contra a média de "
+          f"{', '.join(sug['meses_base'])} (fatia do recebimento)")
+    print(f"  {cores.D}{'':<14}{'orçado':>8}{'real':>8}{'sugerido':>10}{cores.R}")
+    for c in sug["categorias"]:
+        dif = c["real_pct"] - c["orcado_pct"]
+        cor = "" if c["id"] == orcamento.SOBRA else cores.V if dif > 5 else cores.G if dif < -5 else ""
+        sugerido = f"{c['sugerido_pct']}%" if c["sugerido_pct"] is not None else "-"
+        print(f"  {c['nome']:<14}{c['orcado_pct']:>7.0f}%{cor}{c['real_pct']:>7.0f}%{cores.R}{sugerido:>10}")
+    if sug["cabe"]:
+        print(f"\n  {cores.D}sugerido: cada categoria com o que se gasta nela, o resto para "
+              f"Investimento. `orcamento aplicar` usa essa divisão de {sug['mes']} em diante.{cores.R}")
+    else:
+        print(f"\n  {cores.V}o gasto médio é {sug['gasto_pct']:.0f}% do recebimento: nenhuma divisão "
+              f"fecha.{cores.R} Para caber, falta cortar {fmt(sug['cortar_cents'])} por mês.")
+        print(f"  {cores.D}`orcamento definir <categoria> <pct>` muda uma categoria de cada vez.{cores.R}")
+    return 0
+
+
 def registrar(sub) -> None:
     c = sub.add_parser("mes", help="cria e inspeciona meses")
     c.add_argument("acao", choices=["listar", "novo", "recebimento", "apagar"])
@@ -159,3 +218,10 @@ def registrar(sub) -> None:
     s.add_argument("nome", nargs="?"); s.add_argument("valor", nargs="?")
     s.add_argument("--iof"); s.add_argument("--mes")
     s.set_defaults(func=cmd_assinaturas)
+
+    oc = sub.add_parser("orcamento", help="orçado x real dos últimos meses, sugestão e ajuste da divisão")
+    oc.add_argument("acao", nargs="?", default="ver", choices=["ver", "definir", "aplicar"])
+    oc.add_argument("categoria", nargs="?"); oc.add_argument("pct", nargs="?", help="ex: 40")
+    oc.add_argument("--mes", help="a partir de qual mês (padrão: o atual)")
+    oc.add_argument("--json", action="store_true")
+    oc.set_defaults(func=cmd_orcamento)

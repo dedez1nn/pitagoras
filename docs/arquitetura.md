@@ -101,6 +101,7 @@ waybar), mantido só até toda instalação ter migrado para `status`; ver
 | `sincronizar.py` | traz da Pluggy o que falta, sem duplicar; recebimento pelas entradas de renda |
 | `relatorio.py` | evolução: últimos meses fechados contra os anteriores |
 | `projecao.py` | quanto o mês deve fechar, no ritmo dos meses anteriores |
+| `orcamento.py` | orçado x real dos últimos meses, divisão sugerida e ajuste |
 | `config.py` | caminhos (XDG) e constantes: fechamento, vencimento, porta |
 | `acoes.py` | casos de uso comuns à CLI e ao painel (lançar, criar mês) |
 | `cli/` | os comandos: um módulo por grupo (`lancamentos`, `meses`, `importar`, `openfinance`...), cada um registra os próprios subcomandos; `__init__` monta o parser |
@@ -319,6 +320,20 @@ A projeção aparece em `status --json` (`projecao`, `vao_estourar` e
 `projecao_*` em cada categoria), no tooltip da Waybar e no painel (a barra
 apagada por baixo de cada categoria). Fica em campos à parte de propósito:
 o `estado`, que colore a barra, continua sendo só o que já aconteceu.
+
+## Ajuste do orçamento
+
+A divisão de cada mês soma 100% do recebimento e o mês novo herda a do
+anterior. `pitagoras orcamento` compara essa divisão com a fatia real de cada
+categoria nos últimos 3 meses fechados e completos (o mesmo critério do
+relatório) e sugere uma divisão: cada categoria com o que se gasta nela, e o
+que sobra para Investimento. Se o gasto médio passa do recebimento, nenhuma
+divisão fecha; em vez de uma sugestão, a resposta diz quanto falta cortar por
+mês.
+
+Nada muda sozinho. `orcamento definir <categoria> <pct>` muda uma categoria e
+`orcamento aplicar` usa a divisão sugerida, sempre do mês escolhido em diante:
+os meses anteriores guardam a divisão que valia neles.
 
 ## Sincronização com os bancos (Open Finance)
 

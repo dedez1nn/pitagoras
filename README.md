@@ -132,6 +132,8 @@ pitagoras rm 42
 
 pitagoras mes novo Mar-27            # herda orçamento e lança as assinaturas
 pitagoras mes recebimento Mar-27 --recebimento 2000
+pitagoras orcamento                  # orçado x real dos últimos meses, com sugestão
+pitagoras orcamento definir lazer 40 # muda uma categoria do mês atual em diante
 pitagoras assinaturas listar
 
 pitagoras parcela 1000,00 10x110,00       # compara parcelar vs pagar à vista
@@ -197,6 +199,7 @@ gastos/
   sincronizar.py   traz da Pluggy o que falta, sem duplicar
   relatorio.py     evolução entre meses
   projecao.py      quanto o mês deve fechar, no ritmo de costume
+  orcamento.py     orçado x real, divisão sugerida e ajuste
   config.py        caminhos e constantes
   acoes.py         casos de uso comuns à CLI e ao painel (lançar, criar mês)
   cli/             os comandos, um módulo por grupo
