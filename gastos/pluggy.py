@@ -1,8 +1,8 @@
 """Consulta as contas conectadas no Meu Pluggy (Open Finance), à parte.
 
-Por enquanto isto é só leitura: nada daqui é gravado no banco do Pitágoras. É
-uma segunda visão, para comparar com o que já está lançado antes de decidir se
-e como juntar as duas.
+Este módulo é só o cliente, e só lê: não grava nada no banco do Pitágoras.
+Quem compara com o que já está lançado é comparar.py, e quem grava é
+sincronizar.py.
 
 O Meu Pluggy é gratuito para ler os próprios dados (até 5 conexões, sem uso
 comercial). A conexão com cada banco é feita uma vez, fora daqui: no

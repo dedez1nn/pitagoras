@@ -237,3 +237,53 @@ Windows, outra barra de status) passa a ser escrever um novo adaptador em
 `integrations/<nome>/` que consome `pitagoras status --json` — sem tocar no
 núcleo. Ver a seção "Portabilidade" no [README](../README.md) para o
 convite a quem quiser implementar ou testar um desses ambientes.
+
+---
+
+## 13. Bancos pelo Open Finance (Meu Pluggy), reconhecendo antes de criar
+
+**Contexto.** Os gastos entravam à mão, por extrato (CSV ou PDF) e por print
+do app do banco. Cada fonte cobria um pedaço, e esquecer de importar um
+extrato deixava o mês incompleto sem aviso nenhum.
+
+**Decisão.** Ler as contas pelo Meu Pluggy, que é gratuito para ler os
+próprios dados (até 5 conexões, sem uso comercial) e dá conta e cartão de
+bancos diferentes por uma API só. A sincronização não substitui as outras
+fontes: ela primeiro reconhece o que já está lançado (`comparar.py`) e só cria
+o que falta, pelo mesmo caminho do extrato em arquivo. Um timer diário roda
+sozinho; a primeira sincronização é feita à mão, para decidir as categorias
+dos nomes novos.
+
+**Por quê.** Reconhecer antes de criar é o que deixa as fontes conviverem: um
+gasto lançado à mão na hora, importado por print depois e confirmado pelo
+banco no dia seguinte continua sendo um lançamento só. Passar o resto pelo
+`csv_import` evita duas versões das regras de pagamento de fatura, aplicação,
+IOF e categoria.
+
+**Consequência.** O programa passa a depender de um serviço externo e de
+credenciais (num `.env` fora do git), e um timer escreve no banco todo dia sem
+ninguém olhar. Foi isso que motivou o backup diário (#14). Sem a Pluggy
+configurada, nada muda: as outras fontes continuam funcionando sozinhas.
+
+---
+
+## 14. Backup diário dentro da sessão, não num timer
+
+**Contexto.** "Backup é copiar um arquivo" era verdade, mas ninguém copiava.
+Com a sincronização diária (#13), o banco passou a mudar sem ninguém olhar.
+
+**Decisão.** `db.sessao` faz a cópia do dia na primeira vez que é aberta, antes
+de migrar, e mantém as 14 mais recentes. A rotação só apaga as cópias diárias;
+as avulsas, de antes de uma operação grande, ficam.
+
+**Por quê.** Todo acesso ao banco passa pela sessão (CLI, painel, Waybar a cada
+5 minutos), então a cópia sai em qualquer ambiente, sem depender de systemd ou
+de a integração Pluggy estar instalada. Fazer antes de `migrar` protege
+também contra uma migração com defeito. O custo é checar se um arquivo
+existe, uma vez por sessão.
+
+**Consequência.** Cada sessão tem um efeito colateral no disco, que os testes
+precisam levar em conta (o backup vai para o lado do banco que a sessão abriu,
+então um banco temporário tem backups temporários). Restaurar é copiar a cópia
+por cima do banco com o programa fechado; ver
+[arquitetura.md](arquitetura.md#backup).

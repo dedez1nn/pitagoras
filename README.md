@@ -189,13 +189,23 @@ gastos/
   ods_import.py    planilha -> banco
   ods_export.py    banco -> planilha, com fórmulas preservadas
   csv_import.py    extrato do Inter/Nubank -> banco, sem duplicar
+  print_import.py  prints do extrato do app do banco -> lançamentos
+  reincidencia.py  nome que já apareceu -> a categoria que ele teve
+  classificar.py   fatura: assinatura x gasto comum
+  pluggy.py        cliente do Meu Pluggy (Open Finance), só leitura
+  comparar.py      Pluggy x lançamentos: o que já está lançado
+  sincronizar.py   traz da Pluggy o que falta, sem duplicar
+  relatorio.py     evolução entre meses
+  config.py        caminhos e constantes
   acoes.py         casos de uso comuns à CLI e ao painel (lançar, criar mês)
   cli/             os comandos, um módulo por grupo
   server.py        painel (http.server da stdlib)
   ui/index.html    o painel em si
 ```
 
-O banco fica em `~/.local/share/gastos/gastos.db` — backup é copiar um arquivo.
+O banco fica em `~/.local/share/gastos/gastos.db`. Uma cópia por dia vai
+sozinha para `backups/`, na mesma pasta, e ficam as 14 mais recentes (ver
+[arquitetura.md](docs/arquitetura.md#backup)).
 
 ### Decisões que valem explicar
 
@@ -244,8 +254,10 @@ aplicação. Planilhas e extratos `.csv` na raiz do projeto são ignorados pelo
 git: dados financeiros reais ficam fora do versionamento, no banco em
 `~/.local/share/gastos/`.
 
-Esse banco é a fonte de verdade e **não** está no repositório — inclua-o no seu
-backup, ou gere uma cópia legível com `pitagoras exportar planilha-nova.ods`.
+Esse banco é a fonte de verdade e **não** está no repositório. As cópias
+diárias ficam no mesmo disco, então inclua `~/.local/share/gastos/` no seu
+backup de verdade, ou gere uma cópia legível com
+`pitagoras exportar planilha-nova.ods`.
 
 ---
 

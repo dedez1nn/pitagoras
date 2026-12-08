@@ -1,7 +1,7 @@
 [project]
-name = "gastos"
+name = "pitagoras"
 version = "0.1.0"
-description = "Gerenciador de gastos por ciclo de fatura, com painel na waybar"
+description = "Gerenciador de gastos por mês de fatura: CLI, painel web e Open Finance"
 requires-python = ">=3.11"
 dependencies = []  # stdlib apenas: a waybar e o rofi rodam sem venv
 

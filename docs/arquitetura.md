@@ -93,6 +93,14 @@ waybar), mantido só até toda instalação ter migrado para `status`; ver
 | `ods_import.py` | planilha → banco |
 | `ods_export.py` | banco → planilha, com fórmulas vivas |
 | `csv_import.py` | extrato bancário (Inter, Nubank) → banco |
+| `print_import.py` | prints do extrato do app do banco → lançamentos |
+| `reincidencia.py` | reconhece um nome que já apareceu e propõe a categoria dele |
+| `classificar.py` | numa fatura, separa assinatura de gasto comum |
+| `pluggy.py` | cliente do Meu Pluggy (Open Finance), só leitura |
+| `comparar.py` | casa as transações da Pluggy com o que já está lançado |
+| `sincronizar.py` | traz da Pluggy o que falta, sem duplicar; recebimento pelas entradas de renda |
+| `relatorio.py` | evolução: últimos meses fechados contra os anteriores |
+| `config.py` | caminhos (XDG) e constantes: fechamento, vencimento, porta |
 | `acoes.py` | casos de uso comuns à CLI e ao painel (lançar, criar mês) |
 | `cli/` | os comandos: um módulo por grupo (`lancamentos`, `meses`, `importar`, `openfinance`...), cada um registra os próprios subcomandos; `__init__` monta o parser |
 | `server.py` | rotas do painel |
@@ -135,6 +143,20 @@ categoria ──┬── orcamento ────── ciclo ──── lancam
   resgate só registra de onde saiu o dinheiro. `saldo_investido()` é sempre
   aportado (soma de `lancamento` na categoria investimento) menos resgatado,
   nunca um contador à parte que possa dessincronizar.
+
+- **`lancamento`** também guarda de onde veio e por onde saiu: `meio`
+  (`conta` ou `cartao`, que decide o período em que conta, ver acima),
+  `origem` (`manual`, `extrato`, `pluggy`...), `banco`, `pluggy_id` (a
+  transação que o criou ou o confirmou, para não duplicar) e `grupo` (o tipo
+  de gasto que o banco informa). `aplicado_cents` guarda o valor original de
+  uma aplicação que resgates abateram.
+- **`entrada_banco`** são as entradas das fontes de renda vindas da Pluggy; a
+  soma delas no período da conta é o recebimento do mês (salvo
+  `ciclo.recebimento_manual`, quando o valor foi digitado).
+- **`resgate_banco`** são os resgates que o banco informa. Não viram
+  lançamento: abatem as aplicações anteriores.
+- **`fatura`** guarda o total de cada fatura importada, para reconhecer o
+  pagamento dela no extrato da conta.
 
 As agregações que na planilha eram `SUMIF` encadeados viraram um `GROUP BY` com
 `LEFT JOIN` a partir de `categoria` — o join nessa direção é o que faz uma
@@ -276,3 +298,54 @@ branco e o botão só habilita quando todas as linhas marcadas têm categoria. D
 desmarcar linhas. Ao confirmar (`/api/extrato/aplicar`) o arquivo é reenviado com as
 categorias escolhidas e as linhas puladas. As assinaturas da fatura são conciliadas na
 mesma hora.
+
+## Sincronização com os bancos (Open Finance)
+
+`pitagoras sincronizar` traz os gastos do Meu Pluggy em três etapas, dentro de
+uma transação só (com `--simular`, nada fica):
+
+1. **Reconhecer** o que já está lançado. `comparar.py` casa cada saída da
+   Pluggy com um lançamento existente, em passadas da mais exigente (mesmo
+   valor, mesmo dia) para a mais solta: alguns dias de folga, assinatura pelo
+   nome dentro do ciclo e, para o que foi lançado à mão, até uma folga longa.
+   O reconhecido só ganha `banco` e `pluggy_id`.
+2. **Deixar de fora** o que não é gasto novo: agendamento no futuro,
+   pendente que repete um já lançado, crédito contratado no cartão e Pix para
+   o próprio titular.
+3. **Gravar** o resto pelo mesmo caminho do extrato em arquivo
+   (`csv_import`), com as mesmas regras de pagamento de fatura, aplicação,
+   IOF e categoria pelo histórico.
+
+Por isso a ordem das fontes não importa: um extrato importado antes, um
+print ou um lançamento à mão são reconhecidos e não duplicam.
+
+A janela vai da última sincronização até hoje, com 10 dias de folga para o
+que a Pluggy demorou a mostrar. Um gasto deixado sem categoria segura essa
+data, então volta a ser proposto até ser decidido. O timer diário
+(`integrations/pluggy/`) roda `sincronizar --automatico`: sem perguntas, avisa
+por notificação, e não roda antes da primeira sincronização feita à mão, que é
+onde as categorias dos nomes novos são decididas.
+
+Na mesma passada, as entradas das fontes de renda (`"renda"` em
+`pluggy.json`) recalculam o recebimento de cada mês, e os resgates abatem as
+aplicações (a reserva que rende até o dia da fatura não é investimento).
+
+## Backup
+
+`db.sessao` faz uma cópia do banco na primeira vez que é aberta em cada dia,
+em `backups/` ao lado do banco (`gastos-diario-AAAAMMDD.db`). A Waybar abre
+uma sessão a cada 5 minutos, então a cópia sai mesmo sem ninguém usar o
+programa. Ficam as 14 mais recentes (`db.DIARIOS_MANTIDOS`).
+
+- A cópia sai **antes** de `migrar`: se uma migração der errado, a do dia
+  ainda tem o schema anterior.
+- Usa a API de backup do SQLite (pega também o que está no WAL) e escreve num
+  temporário antes de renomear, para nunca deixar uma cópia pela metade.
+- Banco vazio não gera cópia, e uma falha no backup nunca impede de usar o
+  programa.
+- `db.fazer_backup(con, rotulo)` faz uma cópia avulsa antes de uma operação
+  grande (`sincronizar --substituir` usa). A rotação nunca apaga essas, nem
+  qualquer outro arquivo da pasta que não seja diário.
+
+Para restaurar: feche o painel, copie a cópia escolhida por cima de
+`gastos.db` e apague `gastos.db-wal` e `gastos.db-shm`.
