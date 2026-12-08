@@ -6,7 +6,7 @@ import json
 import sys
 from datetime import date
 
-from .. import db
+from .. import db, projecao
 from ..config import OCULTO_FLAG, PORTA_PAINEL
 from ..money import fmt
 from .comum import C
@@ -120,6 +120,13 @@ def _status(con) -> dict:
     if estouradas and estado == "good":
         estado = "warn"
 
+    # Projeção: em campos à parte, porque é estimativa. O `estado` continua
+    # sendo o que já aconteceu.
+    proj = projecao.projetar(con, c)
+    pc = proj["categorias"]
+    vao_estourar = [r["nome"] for r in resumo if r["orcado_cents"] > 0
+                    and r["estado"] != "crit" and pc[r["id"]]["estado"] == "crit"]
+
     return {
         "oculto": False,
         "rotulo": c["rotulo"],
@@ -136,10 +143,18 @@ def _status(con) -> dict:
                 "id": r["id"], "nome": r["nome"], "estado": r["estado"],
                 "gasto_cents": r["gasto_cents"], "orcado_cents": r["orcado_cents"],
                 "pct_do_orcamento": r["pct_do_orcamento"],
+                "projecao_cents": pc[r["id"]]["projecao_cents"],
+                "projecao_pct": pc[r["id"]]["pct_do_orcamento"],
+                "projecao_estado": pc[r["id"]]["estado"],
             }
             for r in resumo
         ],
         "estouradas": [r["nome"] for r in estouradas],
+        "projecao": {
+            "total_cents": proj["total_cents"], "pct": proj["pct"],
+            "estado": proj["estado"], "base": proj["base"],
+        },
+        "vao_estourar": vao_estourar,
     }
 
 
@@ -170,6 +185,13 @@ def cmd_status(args, con) -> int:
           f"de {fmt(st['recebimento_cents'])}  ({st['pct']:.0f}%)")
     if st["estouradas"]:
         print(f"{cores.V}estourou: {', '.join(st['estouradas'])}{cores.R}")
+    pj = st["projecao"]
+    if pj["base"] != "encerrado":
+        de_onde = "no ritmo de costume" if pj["base"] == "historico" else "no ritmo deste mês"
+        print(f"{de_onde}, fecha em {cores.estado(pj['estado'])}{fmt(pj['total_cents'])}{cores.R} "
+              f"({pj['pct']:.0f}%)")
+        if st["vao_estourar"]:
+            print(f"{cores.Y}vai estourar: {', '.join(st['vao_estourar'])}{cores.R}")
     restam = st["restam_dias"]
     print(cores.D + (f"fecha em {restam}d" if restam > 0 else
                       "fecha hoje" if restam == 0 else "mês encerrado") + cores.R)

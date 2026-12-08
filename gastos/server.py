@@ -23,7 +23,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import ciclo as ciclo_mod
-from . import acoes, csv_import, db, indicadores, juros, pluggy, print_import, relatorio, sincronizar
+from . import acoes, csv_import, db, indicadores, juros, pluggy, print_import, projecao, relatorio, sincronizar
 from .config import DIA_FECHAMENTO, DIA_VENCIMENTO, PORTA_PAINEL, WALLPAPERS_DIR, WALLPAPER_ESCOLHIDO
 from .money import parse as parse_money
 
@@ -136,6 +136,7 @@ def _estado(con, rotulo: str | None = None) -> dict:
         },
         "meses": [r["rotulo"] for r in db.listar_meses(con)],
         "historico": db.historico_mensal(con),
+        "projecao": projecao.projetar(con, c),
         "wallpaper": _wallpaper() is not None,
     }
 

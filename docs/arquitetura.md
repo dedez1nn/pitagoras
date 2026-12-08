@@ -100,6 +100,7 @@ waybar), mantido só até toda instalação ter migrado para `status`; ver
 | `comparar.py` | casa as transações da Pluggy com o que já está lançado |
 | `sincronizar.py` | traz da Pluggy o que falta, sem duplicar; recebimento pelas entradas de renda |
 | `relatorio.py` | evolução: últimos meses fechados contra os anteriores |
+| `projecao.py` | quanto o mês deve fechar, no ritmo dos meses anteriores |
 | `config.py` | caminhos (XDG) e constantes: fechamento, vencimento, porta |
 | `acoes.py` | casos de uso comuns à CLI e ao painel (lançar, criar mês) |
 | `cli/` | os comandos: um módulo por grupo (`lancamentos`, `meses`, `importar`, `openfinance`...), cada um registra os próprios subcomandos; `__init__` monta o parser |
@@ -298,6 +299,26 @@ branco e o botão só habilita quando todas as linhas marcadas têm categoria. D
 desmarcar linhas. Ao confirmar (`/api/extrato/aplicar`) o arquivo é reenviado com as
 categorias escolhidas e as linhas puladas. As assinaturas da fatura são conciliadas na
 mesma hora.
+
+## Projeção do fechamento
+
+`projecao.projetar` estima quanto o mês fecha: o que já está lançado, mais o
+ritmo diário do gasto **variável** dos 3 meses anteriores vezes os dias que
+faltam. Assinaturas e parcelas (`assinatura_id`, `parcelamento_id` ou nome
+terminado em "n/t") são fixas: já estão lançadas, então não ganham ritmo.
+Conta e cartão são projetados cada um no seu período, por categoria, e o total
+é a soma das categorias.
+
+O ritmo é o dos meses anteriores porque, testado nos meses fechados, o do
+próprio mês errava o dobro (30% contra 14% de erro médio) e sempre para cima: o
+gasto variável se concentra no começo do período. Sem histórico, usa o ritmo
+do mês (`base: "mes"`); sem dia faltando, a projeção é o próprio gasto
+(`base: "encerrado"`).
+
+A projeção aparece em `status --json` (`projecao`, `vao_estourar` e
+`projecao_*` em cada categoria), no tooltip da Waybar e no painel (a barra
+apagada por baixo de cada categoria). Fica em campos à parte de propósito:
+o `estado`, que colore a barra, continua sendo só o que já aconteceu.
 
 ## Sincronização com os bancos (Open Finance)
 

@@ -78,6 +78,12 @@ linhas.append(f\"{st['n']} lançamentos · \"
                  'fecha hoje' if restam == 0 else 'mês encerrado'))
 if st['estouradas']:
     linhas.append('estourou: ' + ', '.join(st['estouradas']))
+pj = st.get('projecao')
+if pj and pj.get('base') != 'encerrado':
+    de_onde = 'no ritmo de costume' if pj['base'] == 'historico' else 'no ritmo deste mês'
+    linhas.append(f\"{de_onde}, fecha em {fmt(pj['total_cents'])} ({pj['pct']:.0f}%)\")
+if st.get('vao_estourar'):
+    linhas.append('vai estourar: ' + ', '.join(st['vao_estourar']))
 linhas.append('')
 linhas.append('clique: painel · direito: lançar · meio: atualizar')
 

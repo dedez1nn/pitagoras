@@ -169,6 +169,9 @@ select option{background:#0b0c0d;color:#D7DBDE}
 .fill.good{background:linear-gradient(90deg,rgba(57,255,106,0.50),rgba(57,255,106,0.90))}
 .fill.warn{background:linear-gradient(90deg,rgba(255,182,39,0.50),rgba(255,182,39,0.90))}
 .fill.crit{background:linear-gradient(90deg,rgba(255,90,60,0.48),rgba(255,90,60,0.92))}
+/* projeção: a mesma barra, mais apagada, por baixo do que já foi gasto */
+.fill.proj{opacity:.26}
+.mproj{display:block;font-size:10px;color:var(--ink-4);margin-top:1px}
 .budget-line{position:absolute;top:-2px;bottom:-2px;border-left:1px dashed rgba(200,206,211,0.60);z-index:2}
 .mvals{font-size:var(--fs-sm);color:var(--ink-2);text-align:right;white-space:nowrap}
 .mvals b{font-weight:500;color:var(--ink)}
@@ -649,7 +652,7 @@ function render(){
     return;
   }
 
-  const {mes:c, totais:t, categorias, lancamentos, serie, assinaturas, indicadores:ind, investimento:inv} = ESTADO;
+  const {mes:c, totais:t, categorias, lancamentos, serie, assinaturas, indicadores:ind, investimento:inv, projecao:pj} = ESTADO;
   const resgatePorLancamento = new Map(
     inv.resgates.filter(r=>r.lancamento_id).map(r=>[r.lancamento_id, r]));
   $('#periodo').textContent = `${dbr(c.inicio)} → ${dbr(c.fim)}`;
@@ -663,6 +666,11 @@ function render(){
   const verdict = t.saldo_cents < 0
     ? `<div class="verdict crit">estourou ${RS(-t.saldo_cents)} · ${PCT(t.pct)} do recebimento</div>`
     : `<div class="verdict ${t.estado}">sobram ${RS(t.saldo_cents)} · ${prazo}</div>`;
+  /* Projeção (ver gastos/projecao.py): só enquanto falta dia no mês. */
+  const pjCat = id => pj && pj.base !== 'encerrado' ? pj.categorias[id] : null;
+  const projecaoTxt = pj && pj.base !== 'encerrado'
+    ? `<div class="note" style="margin-top:6px">${pj.base==='historico'?'no ritmo de costume':'no ritmo deste mês'},
+        fecha em <b class="num" style="color:var(--${pj.estado})">${RS(pj.total_cents)}</b> (${PCT(pj.pct,0)})</div>` : '';
 
   /* Escala compartilhada entre as categorias, com o orçamento (100%) num
      único traço — assim as barras são comparáveis entre si. */
@@ -684,6 +692,7 @@ function render(){
           ${t.investido_cents ? `<div class="note" style="margin-top:2px">fora do gasto: ${RS(t.investido_cents)}
             aplicado no mês (o que voltar para a fatura é abatido)</div>` : ''}
           ${verdict}
+          ${projecaoTxt}
         </div>
         <div class="stat-row">
           <div class="stat"><div class="eyebrow">Lançamentos</div>
@@ -702,15 +711,18 @@ function render(){
       <div class="meters">
         ${categorias.map(r => `
           <button class="mrow${FILTRO===r.id?' on':''}" data-cat="${esc(r.id)}" type="button"
-            aria-label="${esc(r.nome)}: ${RS(r.gasto_cents)} de ${RS(r.orcado_cents)}">
+            aria-label="${esc(r.nome)}: ${RS(r.gasto_cents)} de ${RS(r.orcado_cents)}${pjCat(r.id) ? `, projeção ${RS(pjCat(r.id).projecao_cents)}` : ''}">
             <span class="mname">${esc(r.nome)}</span>
             <span class="track">
+              ${pjCat(r.id) && pjCat(r.id).projecao_cents > r.gasto_cents ? `<span class="fill proj ${pjCat(r.id).estado}"
+                data-w="${Math.min(pjCat(r.id).pct_do_orcamento,ESC)/ESC*100}"></span>` : ''}
               <span class="fill ${r.estado}" data-w="${Math.min(r.pct_do_orcamento,ESC)/ESC*100}"></span>
               <span class="budget-line" style="left:${100/ESC*100}%"></span>
             </span>
             <span class="mvals"><b class="num">${RS(r.gasto_cents)}</b>
               <span style="color:var(--ink-4)">/ ${BRL(r.orcado_cents)}</span></span>
-            <span class="mpct ${r.estado} num">${PCT(r.pct_do_orcamento,0)}</span>
+            <span class="mpct ${r.estado} num">${PCT(r.pct_do_orcamento,0)}${pjCat(r.id) && pjCat(r.id).projecao_cents > r.gasto_cents
+              ? `<span class="mproj" title="projeção no fechamento">→ ${PCT(pjCat(r.id).pct_do_orcamento,0)}</span>` : ''}</span>
           </button>`).join('')}
       </div>
       <div class="scale-key">
@@ -718,6 +730,7 @@ function render(){
         <span><i class="swatch" style="background:rgba(255,182,39,.8)"></i>no limite</span>
         <span><i class="swatch" style="background:rgba(255,90,60,.85)"></i>estourou</span>
         <span><i style="width:11px;border-top:1px dashed rgba(200,206,211,.55);display:inline-block"></i>orçamento</span>
+        ${pj && pj.base !== 'encerrado' ? `<span><i class="swatch" style="background:rgba(200,206,211,.22)"></i>projeção</span>` : ''}
       </div>
     </div>
 

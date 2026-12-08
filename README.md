@@ -196,6 +196,7 @@ gastos/
   comparar.py      Pluggy x lançamentos: o que já está lançado
   sincronizar.py   traz da Pluggy o que falta, sem duplicar
   relatorio.py     evolução entre meses
+  projecao.py      quanto o mês deve fechar, no ritmo de costume
   config.py        caminhos e constantes
   acoes.py         casos de uso comuns à CLI e ao painel (lançar, criar mês)
   cli/             os comandos, um módulo por grupo
