@@ -151,7 +151,7 @@ component Divisor inherits Rectangle {
 
 export component App inherits Window {
     title: "Pitágoras";
-    icon: @image-url("../../scripts/gastos-pitagoras.png");
+    icon: Tema.escuro ? @image-url("icone-escuro.png") : @image-url("icone-claro.png");
     min-width: 860px;
     min-height: 560px;
     preferred-width: 1200px;
@@ -333,7 +333,7 @@ export component App inherits Window {
                         spacing: 12px;
                         Centro {
                             Image {
-                                source: @image-url("../../scripts/gastos-pitagoras.png");
+                                source: Tema.escuro ? @image-url("icone-escuro.png") : @image-url("icone-claro.png");
                                 width: 44px;
                                 height: 45px;
                                 image-fit: contain;
