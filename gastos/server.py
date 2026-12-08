@@ -251,11 +251,16 @@ class Handler(BaseHTTPRequestHandler):
                                  "nome" if not l.nome else "categoria")
                         return self._json({"ok": False, "erro": f"faltou informar: {falta}"}, 400)
                     nome, valor, cat = l.nome, l.valor_cents, l.categoria_id
-                    quando, iof = l.data, l.iof_cents
+                    quando, iof, meio = l.data, l.iof_cents, l.meio
                     if not l.data_explicita and dados.get("mes"):
                         alvo = db.obter_mes(con, dados["mes"])
                         if alvo:
-                            inicio, fim = date.fromisoformat(alvo["inicio"]), date.fromisoformat(alvo["fim"])
+                            # Encaixa no período do meio: conta e cartão
+                            # contam o mesmo mês em intervalos diferentes.
+                            if meio == "cartao":
+                                inicio, fim = date.fromisoformat(alvo["inicio"]), date.fromisoformat(alvo["fim"])
+                            else:
+                                inicio, fim = db.intervalo_conta(con, alvo)
                             quando = min(max(quando, inicio), fim)
                 else:
                     try:
@@ -265,13 +270,13 @@ class Handler(BaseHTTPRequestHandler):
                         iof = parse_money(dados.get("iof") or 0)
                         quando = (date.fromisoformat(dados["data"])
                                   if dados.get("data") else date.today())
+                        meio = "cartao" if str(dados.get("meio") or "") in ("cartao", "cartão") else "conta"
                     except (KeyError, ValueError) as e:
                         return self._json({"ok": False, "erro": f"campo inválido: {e}"}, 400)
 
                 if not any(c["id"] == cat for c in cats):
                     return self._json({"ok": False, "erro": f"categoria desconhecida: {cat}"}, 400)
 
-                meio = "cartao" if str(dados.get("meio") or "") in ("cartao", "cartão") else "conta"
                 novo = db.inserir_lancamento(con, quando, nome, cat, valor, iof, meio=meio)
                 m = db.mes_do_lancamento(con, novo)
                 return self._json({"ok": True, "id": novo, "estado": _estado(con, m["rotulo"] if m else None)})
