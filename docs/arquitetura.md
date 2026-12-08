@@ -102,6 +102,7 @@ waybar), mantido só até toda instalação ter migrado para `status`; ver
 | `relatorio.py` | evolução: últimos meses fechados contra os anteriores |
 | `projecao.py` | quanto o mês deve fechar, no ritmo dos meses anteriores |
 | `orcamento.py` | orçado x real dos últimos meses, divisão sugerida e ajuste |
+| `recorrencia.py` | acha no cartão cobranças mensais que ainda não são assinatura |
 | `config.py` | caminhos (XDG) e constantes: fechamento, vencimento, porta |
 | `acoes.py` | casos de uso comuns à CLI e ao painel (lançar, criar mês) |
 | `cli/` | os comandos: um módulo por grupo (`lancamentos`, `meses`, `importar`, `openfinance`...), cada um registra os próprios subcomandos; `__init__` monta o parser |

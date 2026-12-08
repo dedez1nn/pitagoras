@@ -7,7 +7,7 @@ import sys
 from datetime import date
 
 from .. import ciclo as ciclo_mod
-from .. import acoes, db, orcamento, sincronizar
+from .. import acoes, db, orcamento, recorrencia, sincronizar
 from ..money import parse as parse_money
 from ..money import fmt
 from ..parser import _slug, mapa_categorias, parse_linha
@@ -132,6 +132,33 @@ def cmd_assinaturas(args, con) -> int:
               + (f" + {fmt(iof)} IOF" if iof else ""))
         return 0
 
+    if args.acao == "sugerir":
+        cands = recorrencia.detectar(con)
+        if getattr(args, "json", False):
+            print(json.dumps([vars(c) for c in cands], ensure_ascii=False))
+            return 0
+        if not cands:
+            print("nenhuma cobrança repetida no cartão que ainda não seja assinatura.")
+            return 0
+        nomes = {c["id"]: c["nome"] for c in db.listar_categorias(con)}
+        print(f"{cores.B}Repetem todo mês no cartão e não são assinatura:{cores.R}")
+        for i, c in enumerate(cands, 1):
+            print(f"  {i}. {c.nome:<24}{fmt(c.valor_cents):>11}  {nomes.get(c.categoria_id, c.categoria_id):<12}"
+                  f"{cores.D}{', '.join(c.meses)}{cores.R}")
+        if not sys.stdin.isatty():
+            return 0
+        resp = input("\ncadastrar quais? (números separados por espaço, enter para nenhuma) ").split()
+        escolhidas = []
+        for r in resp:
+            if not (r.isdigit() and 1 <= int(r) <= len(cands)):
+                return _erro(f"não há sugestão número {r}", args)
+            escolhidas.append(cands[int(r) - 1])
+        for c in escolhidas:
+            recorrencia.aceitar(con, c)
+            print(f"assinatura salva: {c.nome} · {fmt(c.valor_cents)}")
+        con.commit()
+        return 0
+
     if args.acao == "lancar":
         c = _mes_alvo(con, args.mes)
         criados = db.lancar_assinaturas(con, c["id"], date.fromisoformat(c["inicio"]))
@@ -214,9 +241,10 @@ def registrar(sub) -> None:
     c.set_defaults(func=cmd_mes)
 
     s = sub.add_parser("assinaturas", help="assinaturas recorrentes")
-    s.add_argument("acao", choices=["listar", "add", "lancar"])
+    s.add_argument("acao", choices=["listar", "add", "lancar", "sugerir"])
     s.add_argument("nome", nargs="?"); s.add_argument("valor", nargs="?")
     s.add_argument("--iof"); s.add_argument("--mes")
+    s.add_argument("--json", action="store_true", help="com `sugerir`: só lista, em JSON")
     s.set_defaults(func=cmd_assinaturas)
 
     oc = sub.add_parser("orcamento", help="orçado x real dos últimos meses, sugestão e ajuste da divisão")

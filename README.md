@@ -135,6 +135,7 @@ pitagoras mes recebimento Mar-27 --recebimento 2000
 pitagoras orcamento                  # orçado x real dos últimos meses, com sugestão
 pitagoras orcamento definir lazer 40 # muda uma categoria do mês atual em diante
 pitagoras assinaturas listar
+pitagoras assinaturas sugerir        # o que se repete todo mês no cartão e não é assinatura
 
 pitagoras parcela 1000,00 10x110,00       # compara parcelar vs pagar à vista
 pitagoras parcelamento registrar monitor 90 6   # decidiu: materializa as 6 parcelas de 90
@@ -200,6 +201,7 @@ gastos/
   relatorio.py     evolução entre meses
   projecao.py      quanto o mês deve fechar, no ritmo de costume
   orcamento.py     orçado x real, divisão sugerida e ajuste
+  recorrencia.py   cobranças mensais que ainda não são assinatura
   config.py        caminhos e constantes
   acoes.py         casos de uso comuns à CLI e ao painel (lançar, criar mês)
   cli/             os comandos, um módulo por grupo
