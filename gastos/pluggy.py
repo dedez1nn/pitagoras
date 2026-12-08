@@ -82,6 +82,17 @@ def credenciais(arquivos: list[Path] = ENV_ARQUIVOS) -> tuple[str, str]:
     return cid, segredo
 
 
+def fontes_renda(caminho: Path = PLUGGY_CONFIG) -> list[str]:
+    """Nomes (ou parte deles) de quem paga o seu recebimento, em "renda" no
+    mesmo arquivo dos itens. Vazio = o recebimento não é calculado."""
+    try:
+        dados = json.loads(caminho.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    fontes = dados.get("renda") if isinstance(dados, dict) else None
+    return [f for f in fontes if isinstance(f, str) and f.strip()] if isinstance(fontes, list) else []
+
+
 def itens_configurados(caminho: Path = PLUGGY_CONFIG) -> list[str]:
     if not caminho.exists():
         raise PluggyErro(

@@ -209,6 +209,30 @@ class Sincronizar(unittest.TestCase):
         tot = sincronizar.abater_resgates(self.con)
         self.assertEqual((tot["ficou_cents"], tot["rendimento_cents"]), (0, 2000))
 
+    def test_recebimento_vem_das_fontes_de_renda_e_o_manual_vence(self):
+        from gastos.pluggy import Conta, Leitura
+        conta = Conta("Banco Teste", "Conta corrente", "conta", 0, titular="Fulano De Tal Exemplo", transacoes=[
+            _t("e1", HOJE.isoformat(), "Pix recebido - Empresa Exemplo Ltda", 1200.00),
+            _t("e2", HOJE.isoformat(), "Pix recebido - Empresa Exemplo Ltda", 300.00),
+            _t("e3", HOJE.isoformat(), "Pix recebido - Amigo Qualquer", 50.00),      # rateio: não é renda
+            _t("e4", HOJE.isoformat(), "Resgate - Cdb", 500.00),
+        ])
+        leit = Leitura(D(5), HOJE.isoformat(), [conta])
+        self.assertEqual(sincronizar.guardar_entradas(self.con, leit, ["Empresa Exemplo"]), 2)
+        rot = db.rotulo_conta_para_data(self.con, HOJE)
+        self.assertIn(rot, [m for m, _, _ in sincronizar.atualizar_recebimentos(self.con)])
+        self.assertEqual(db.obter_mes(self.con, rot)["recebimento_cents"], 150000)
+        # adiantamento: a entrada conta no mês escolhido, os gastos não mudam
+        outro = db.garantir_mes_por_rotulo(self.con, "Jan-30")["rotulo"]
+        self.con.execute("UPDATE entrada_banco SET rotulo = ? WHERE pluggy_id = 'e2'", (outro,))
+        sincronizar.atualizar_recebimentos(self.con)
+        self.assertEqual(db.obter_mes(self.con, rot)["recebimento_cents"], 120000)
+        self.assertEqual(db.obter_mes(self.con, outro)["recebimento_cents"], 30000)
+        # digitado à mão: não é recalculado
+        self.con.execute("UPDATE ciclo SET recebimento_cents = 99900, recebimento_manual = 1 WHERE rotulo = ?", (rot,))
+        sincronizar.atualizar_recebimentos(self.con)
+        self.assertEqual(db.obter_mes(self.con, rot)["recebimento_cents"], 99900)
+
     def test_automatico_nao_roda_antes_da_primeira_sincronizacao(self):
         import io
         from contextlib import redirect_stdout

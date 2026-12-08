@@ -162,7 +162,11 @@ O [Meu Pluggy](https://meu.pluggy.ai) é gratuito para ler os próprios dados
 3. copie `.env.exemplo` para `.env` (ignorado pelo git) com o Client ID e o
    Client Secret **da mesma aplicação**;
 4. crie `~/.config/gastos/pluggy.json` com `{"itens": ["<itemId>", ...]}`;
-5. rode `pitagoras sincronizar` no terminal uma vez, para decidir as
+5. opcional: em `pluggy.json`, `"renda": ["<nome de quem paga>", ...]` faz o
+   recebimento de cada mês (e os limites, que são porcentagem dele) vir das
+   entradas reais; `pitagoras mes recebimento <mês> --incluir <data>` conta
+   um adiantamento no mês certo, e `--recebimento` fixa o valor à mão;
+6. rode `pitagoras sincronizar` no terminal uma vez, para decidir as
    categorias dos nomes que o histórico ainda não conhece.
 
 Depois disso, `integrations/pluggy/instalar.sh` instala um timer diário

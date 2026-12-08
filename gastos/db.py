@@ -16,7 +16,7 @@ from typing import Iterator
 from . import ciclo as ciclo_mod
 from .config import DB_PATH, DIA_FECHAMENTO, garantir_dirs
 
-SCHEMA_VERSAO = 7
+SCHEMA_VERSAO = 9
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS categoria (
@@ -33,7 +33,18 @@ CREATE TABLE IF NOT EXISTS ciclo (
     fim                TEXT NOT NULL,
     recebimento_cents  INTEGER NOT NULL DEFAULT 0,
     fechado            INTEGER NOT NULL DEFAULT 0,
-    conta_inicio       TEXT
+    conta_inicio       TEXT,
+    recebimento_manual INTEGER NOT NULL DEFAULT 0   -- 1 = digitado: a sincronização não recalcula
+);
+
+-- Entradas das fontes de renda (Pluggy): a base do recebimento de cada mês.
+CREATE TABLE IF NOT EXISTS entrada_banco (
+    pluggy_id   TEXT PRIMARY KEY,
+    data        TEXT NOT NULL,
+    valor_cents INTEGER NOT NULL,
+    descricao   TEXT,
+    banco       TEXT,
+    rotulo      TEXT     -- mês em que conta, quando escolhido à mão (adiantamento)
 );
 
 CREATE TABLE IF NOT EXISTS orcamento (
@@ -222,6 +233,20 @@ def migrar(con: sqlite3.Connection) -> None:
             con.execute("ALTER TABLE lancamento ADD COLUMN aplicado_cents INTEGER")
         versao = 7
 
+    if versao < 8:
+        # recebimento pelas entradas reais (sincronizar.atualizar_recebimentos);
+        # o que já estava cadastrado conta como automático
+        colunas = {r["name"] for r in con.execute("PRAGMA table_info(ciclo)")}
+        if "recebimento_manual" not in colunas:
+            con.execute("ALTER TABLE ciclo ADD COLUMN recebimento_manual INTEGER NOT NULL DEFAULT 0")
+        versao = 8
+
+    if versao < 9:
+        colunas = {r["name"] for r in con.execute("PRAGMA table_info(entrada_banco)")}
+        if "rotulo" not in colunas:
+            con.execute("ALTER TABLE entrada_banco ADD COLUMN rotulo TEXT")
+        versao = 9
+
     # fora do SCHEMA porque num banco antigo a coluna só existe depois do ALTER
     con.execute("""CREATE UNIQUE INDEX IF NOT EXISTS ix_lanc_pluggy
                    ON lancamento(pluggy_id) WHERE pluggy_id IS NOT NULL""")
@@ -363,6 +388,11 @@ def intervalo_conta(con: sqlite3.Connection, mes: sqlite3.Row) -> tuple[date, da
 
 def garantir_mes_conta_para_data(con: sqlite3.Connection, d: date) -> sqlite3.Row:
     """Mês cujo período da CONTA contém a data (meio = conta)."""
+    return garantir_mes_por_rotulo(con, rotulo_conta_para_data(con, d))
+
+
+def rotulo_conta_para_data(con: sqlite3.Connection, d: date) -> str:
+    """Rótulo do mês cujo período da conta contém a data, sem criar nada."""
     ano, m = d.year, d.month
     atual = ciclo_mod.rotulo_de(ano, m)
     ant = ciclo_mod.rotulo_de(ano - 1, 12) if m == 1 else ciclo_mod.rotulo_de(ano, m - 1)
@@ -371,7 +401,7 @@ def garantir_mes_conta_para_data(con: sqlite3.Connection, d: date) -> sqlite3.Ro
     for r in (ant, atual, prox):
         if _conta_inicio_rotulo(con, r) <= d:
             escolhido = r
-    return garantir_mes_por_rotulo(con, escolhido)
+    return escolhido
 
 
 def mes_para_lancamento(con: sqlite3.Connection, d: date, meio: str) -> sqlite3.Row:

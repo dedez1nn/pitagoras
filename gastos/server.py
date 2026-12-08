@@ -427,6 +427,8 @@ class Handler(BaseHTTPRequestHandler):
                     mid = db.criar_mes(con, rotulo, rec)
                 except ValueError as e:
                     return self._json({"ok": False, "erro": str(e)}, 400)
+                if dados.get("recebimento"):   # digitado: a sincronização não recalcula
+                    con.execute("UPDATE ciclo SET recebimento_manual = 1 WHERE id = ?", (mid,))
 
                 c = db.obter_mes(con, rotulo)
                 inicio = date.fromisoformat(c["inicio"])

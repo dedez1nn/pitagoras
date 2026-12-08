@@ -34,6 +34,7 @@ from datetime import date, timedelta
 from . import ciclo as ciclo_mod
 from . import comparar, db, reincidencia
 from .csv_import import Movimento, RelatorioImportacao, importar_cartao, importar_conta
+from . import pluggy as pluggy_mod
 from .pluggy import Conta, Leitura, Transacao
 
 # prefixos que o banco põe antes do nome de quem recebeu
@@ -177,6 +178,42 @@ def ajustar_faturas(con, leitura: Leitura) -> int:
                 con.execute("UPDATE lancamento SET ciclo_id = ? WHERE id = ?", (mes["id"], l["id"]))
                 n += 1
     return n
+
+
+def guardar_entradas(con, leitura: Leitura, fontes: list[str]) -> int:
+    """Guarda as entradas na conta vindas das fontes de renda (pluggy.json,
+    "renda"). Pix para você mesmo, resgate e estorno não são de fonte."""
+    chaves = [comparar._chave(f) for f in fontes if len(comparar._chave(f)) >= 3]
+    n = 0
+    for conta in leitura.contas:
+        if conta.tipo != "conta":
+            continue
+        for t in conta.transacoes:
+            if t.valor_cents > 0 and t.id and any(k in comparar._chave(t.descricao) for k in chaves):
+                n += con.execute("""INSERT OR IGNORE INTO entrada_banco (pluggy_id, data, valor_cents, descricao, banco)
+                                    VALUES (?,?,?,?,?)""",
+                                 (t.id, t.data, t.valor_cents, t.descricao, conta.banco)).rowcount
+    return n
+
+
+def atualizar_recebimentos(con) -> list[tuple[str, int, int]]:
+    """Recebimento de cada mês = soma das entradas de renda no período da
+    conta dele (o mesmo critério do débito), ou no mês escolhido para ela
+    (adiantamento: `mes recebimento <mês> --incluir <data>`). Os limites de cada categoria são
+    porcentagem do recebimento, então se ajustam junto. Mês com recebimento
+    digitado (recebimento_manual) ou sem nenhuma entrada fica como está.
+    Devolve [(mês, antes, depois)] do que mudou."""
+    soma: dict[str, int] = {}
+    for r in con.execute("SELECT data, valor_cents, rotulo FROM entrada_banco"):
+        rot = r["rotulo"] or db.rotulo_conta_para_data(con, date.fromisoformat(r["data"]))
+        soma[rot] = soma.get(rot, 0) + r["valor_cents"]
+    mudou = []
+    for c in con.execute("SELECT id, rotulo, recebimento_cents FROM ciclo WHERE recebimento_manual = 0").fetchall():
+        novo = soma.get(c["rotulo"])
+        if novo and novo != c["recebimento_cents"]:
+            con.execute("UPDATE ciclo SET recebimento_cents = ? WHERE id = ?", (novo, c["id"]))
+            mudou.append((c["rotulo"], c["recebimento_cents"], novo))
+    return mudou
 
 
 def marcar_grupos(con, leitura: Leitura) -> int:
@@ -393,6 +430,13 @@ def gravar(con, plano: Plano, categorias: dict | None = None, ignorar: set | Non
         ajustar_faturas(con, plano.leitura)
         guardar_resgates(con, plano.leitura)
         abater_resgates(con)
+        try:
+            fontes = pluggy_mod.fontes_renda()
+        except Exception:   # noqa: BLE001 - sem configuração, segue sem recebimento automático
+            fontes = []
+        if fontes:
+            guardar_entradas(con, plano.leitura, fontes)
+            atualizar_recebimentos(con)
     return res
 
 
