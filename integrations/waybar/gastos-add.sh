@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lançamento rápido via rofi.
 #
-# Uma linha só: "ifood 40,69 lazer". A categoria pode ser omitida — o parser
+# Uma linha só: "lanchonete 23,45 lazer". A categoria pode ser omitida — o parser
 # chuta pelo histórico. Depois de lançar, sinaliza a waybar para atualizar na
 # hora em vez de esperar o próximo intervalo.
 set -uo pipefail
@@ -32,7 +32,7 @@ resumo=$("$GASTOS_BIN" resumo 2>/dev/null | sed -n '1p')
 # tema abre uma lista vazia ocupando meia tela.
 linha=$(rofi -dmenu -p "gasto" \
     -mesg "${resumo:-novo lançamento}" \
-    -theme-str 'window {width: 44em;} listview {enabled: false;} inputbar {children: [prompt,entry];} entry {placeholder: "ifood 40,69 lazer";}' \
+    -theme-str 'window {width: 44em;} listview {enabled: false;} inputbar {children: [prompt,entry];} entry {placeholder: "lanchonete 23,45 lazer";}' \
     < /dev/null) || exit 0
 
 [ -z "${linha// }" ] && exit 0

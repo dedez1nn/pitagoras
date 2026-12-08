@@ -2,7 +2,7 @@
 
 O atalho da waybar vive ou morre pela velocidade: se lançar um gasto custar
 mais que alguns segundos, o hábito não pega e a planilha volta. Por isso a
-entrada é uma linha só — "ifood 40,69 lazer" — e tudo que dá para inferir é
+entrada é uma linha só — "lanchonete 23,45 lazer" — e tudo que dá para inferir é
 inferido.
 """
 
@@ -71,11 +71,11 @@ def parse_linha(
     nome_partes: list[str] = []
 
     for tok in tokens:
-        # "R$" solto (de "R$ 40,69") é ruído, não parte do nome.
+        # "R$" solto (de "R$ 23,45") é ruído, não parte do nome.
         if tok.upper().rstrip("$") in ("R", "") and not tok.isalnum():
             continue
 
-        # IOF explícito: "+2,35" soma como imposto em vez de valor.
+        # IOF explícito: "+1,90" soma como imposto em vez de valor.
         if tok.startswith("+") and _VALOR.match(tok[1:]):
             try:
                 iof_cents = parse_money(tok[1:])

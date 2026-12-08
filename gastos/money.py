@@ -17,7 +17,7 @@ _LIXO = re.compile(r"[R$\s ]", re.IGNORECASE)
 def parse(texto: str | int | float) -> int:
     """Converte texto em centavos, aceitando as formas usadas no dia a dia.
 
-    Entende "40,69", "R$ 1.200,50", "1200.50" e "40". A regra de desempate
+    Entende "23,45", "R$ 1.200,50", "1200.50" e "40". A regra de desempate
     entre ponto de milhar e ponto decimal é a posição: se o último separador
     tem exatamente dois dígitos depois, ele é decimal.
     """

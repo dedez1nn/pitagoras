@@ -42,7 +42,7 @@ def setUpModule():
 class TestMoney(unittest.TestCase):
     def test_parse_formatos_do_dia_a_dia(self):
         casos = {
-            "40,69": 4069, "R$ 1.200,50": 120050, "1200.50": 120050,
+            "23,45": 2345, "R$ 1.200,50": 120050, "1200.50": 120050,
             "40": 4000, "1.200": 120000, "0,59": 59, "R$0,01": 1,
         }
         for texto, cents in casos.items():
@@ -106,12 +106,12 @@ class TestParser(unittest.TestCase):
         return parse_linha(linha, self.mapa, sugerir, hoje=self.hoje)
 
     def test_linha_completa(self):
-        l = self.p("ifood 40,69 lazer")
-        self.assertEqual((l.nome, l.valor_cents, l.categoria_id), ("ifood", 4069, "lazer"))
+        l = self.p("lanchonete 23,45 lazer")
+        self.assertEqual((l.nome, l.valor_cents, l.categoria_id), ("lanchonete", 2345, "lazer"))
 
     def test_ordem_dos_tokens_e_livre(self):
-        a = self.p("lazer 40,69 ifood")
-        b = self.p("ifood 40,69 lazer")
+        a = self.p("lazer 23,45 lanchonete")
+        b = self.p("lanchonete 23,45 lazer")
         self.assertEqual((a.nome, a.valor_cents, a.categoria_id),
                          (b.nome, b.valor_cents, b.categoria_id))
 
@@ -119,13 +119,13 @@ class TestParser(unittest.TestCase):
         self.assertEqual(self.p("R$ 1.200,50 aluguel lazer").nome, "aluguel")
 
     def test_categoria_com_acento_e_apelido(self):
-        self.assertEqual(self.p("cantina 26 educação").categoria_id, "educacao")
-        self.assertEqual(self.p("cantina 26 educacao").categoria_id, "educacao")
+        self.assertEqual(self.p("cantina 17 educação").categoria_id, "educacao")
+        self.assertEqual(self.p("cantina 17 educacao").categoria_id, "educacao")
         self.assertEqual(self.p("aporte 100 inv").categoria_id, "investimento")
 
     def test_iof_explicito(self):
-        l = self.p("jogo gog 67,22 jogos +2,35")
-        self.assertEqual((l.valor_cents, l.iof_cents), (6722, 235))
+        l = self.p("jogo indie 54,32 jogos +1,90")
+        self.assertEqual((l.valor_cents, l.iof_cents), (5432, 190))
 
     def test_datas(self):
         self.assertEqual(self.p("x 10 lazer 12/08").data, date(2026, 8, 12))
@@ -133,7 +133,7 @@ class TestParser(unittest.TestCase):
         self.assertEqual(self.p("x 10 lazer").data, self.hoje)
 
     def test_categoria_inferida_do_historico(self):
-        l = self.p("padaria avila 18,75", sugerir=lambda n: "lazer" if "padaria" in n else None)
+        l = self.p("padaria central 12,34", sugerir=lambda n: "lazer" if "padaria" in n else None)
         self.assertEqual(l.categoria_id, "lazer")
         self.assertTrue(l.inferida)
 
@@ -143,13 +143,13 @@ class TestParser(unittest.TestCase):
 
 class TestJuros(unittest.TestCase):
     def test_parcelamento_sem_juros_da_taxa_zero(self):
-        self.assertEqual(juros.taxa_implicita(5828.57, 529.87, 11), 0.0)
+        self.assertEqual(juros.taxa_implicita(1100.00, 110.00, 10), 0.0)
 
     def test_taxa_implicita_com_juros(self):
         self.assertAlmostEqual(juros.taxa_implicita(10000, 900, 12), 0.012043, places=5)
 
     def test_sem_juros_compensa_parcelar(self):
-        _, melhor = juros.comparar(5828.57, [{"nome": "x", "pmt": 529.87, "n_meses": 11}], 0.139)
+        _, melhor = juros.comparar(1100.00, [{"nome": "x", "pmt": 110.00, "n_meses": 10}], 0.139)
         self.assertNotEqual(melhor.nome, "À vista")
         self.assertGreater(melhor.saldo_final, 0)
 
@@ -490,7 +490,7 @@ class TestBanco(unittest.TestCase):
     def test_sugestao_por_palavra_parcial(self):
         with db.sessao(self.caminho) as con:
             db.inserir_lancamento(con, date(2026, 8, 1), "padaria", "lazer", 600)
-            self.assertEqual(db.sugerir_categoria(con, "padaria avila"), "lazer")
+            self.assertEqual(db.sugerir_categoria(con, "padaria central"), "lazer")
             self.assertIsNone(db.sugerir_categoria(con, "coisa inedita"))
 
     def test_parcelamento_lanca_primeira_parcela_na_hora(self):
