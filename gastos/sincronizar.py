@@ -457,8 +457,17 @@ def registrar(con, ate: date, res: Resultado | None = None) -> None:
     pendentes = [date.fromisoformat(i["data"]) for r in (res.relatorios() if res else [])
                  for i in r.sem_categoria]
     marca = min([ate] + [d + timedelta(days=10) for d in pendentes])
-    con.execute("""INSERT INTO config (chave, valor) VALUES ('pluggy_ultima', ?)
-                   ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor""", (marca.isoformat(),))
+    for chave, valor in (("pluggy_ultima", marca.isoformat()), ("pluggy_pendentes", str(len(pendentes)))):
+        con.execute("""INSERT INTO config (chave, valor) VALUES (?, ?)
+                       ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor""", (chave, valor))
+
+
+def pendentes(con) -> int:
+    """Quantos gastos a última sincronização deixou sem categoria. Eles não
+    ficam gravados (voltam na próxima janela), então só a contagem é guardada,
+    para a barra e o painel avisarem que há o que decidir."""
+    r = con.execute("SELECT valor FROM config WHERE chave = 'pluggy_pendentes'").fetchone()
+    return int(r["valor"]) if r else 0
 
 
 def relatorio_unico(res: Resultado) -> dict:

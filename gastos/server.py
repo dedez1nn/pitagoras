@@ -137,6 +137,7 @@ def _estado(con, rotulo: str | None = None) -> dict:
         "meses": [r["rotulo"] for r in db.listar_meses(con)],
         "historico": db.historico_mensal(con),
         "projecao": projecao.projetar(con, c),
+        "pendentes": sincronizar.pendentes(con),
         "wallpaper": _wallpaper() is not None,
     }
 
@@ -515,7 +516,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
 
-def servir(porta: int = PORTA_PAINEL, host: str = "127.0.0.1", abrir: bool = True) -> None:
+def servir(porta: int = PORTA_PAINEL, host: str = "127.0.0.1", abrir: bool = True,
+           banco: Path | None = None) -> None:
+    # Cada requisição abre a própria sessão pelo caminho padrão do banco;
+    # `pitagoras --db X painel` precisa trocar esse padrão, senão o painel
+    # abriria o banco de sempre em vez do pedido.
+    if banco is not None:
+        db.DB_PATH = Path(banco)
     httpd = ThreadingHTTPServer((host, porta), Handler)
     url = f"http://{host}:{porta}"
     print(f"painel em {url}  (ctrl-c para parar)")

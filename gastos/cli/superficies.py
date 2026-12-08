@@ -6,7 +6,7 @@ import json
 import sys
 from datetime import date
 
-from .. import db, projecao
+from .. import db, projecao, sincronizar
 from ..config import OCULTO_FLAG, PORTA_PAINEL
 from ..money import fmt
 from .comum import C
@@ -101,8 +101,11 @@ def _status(con) -> dict:
     trabalho do adaptador de cada ambiente, não do núcleo. Ver `cmd_waybar`,
     que hoje ainda mistura as duas coisas (a mover para fora do núcleo).
     """
+    # gastos sem categoria esperando decisão: não diz nada de valor, então
+    # aparece mesmo com o saldo oculto
+    pendentes = sincronizar.pendentes(con)
     if OCULTO_FLAG.exists():
-        return {"oculto": True, "estado": "oculto"}
+        return {"oculto": True, "estado": "oculto", "pendentes": pendentes}
 
     c = db.mes_atual(con)
     if c is None:
@@ -155,6 +158,7 @@ def _status(con) -> dict:
             "estado": proj["estado"], "base": proj["base"],
         },
         "vao_estourar": vao_estourar,
+        "pendentes": pendentes,
     }
 
 
@@ -172,8 +176,13 @@ def cmd_status(args, con) -> int:
         print(json.dumps(st, ensure_ascii=False))
         return 0
 
+    pend = st.get("pendentes", 0)
+    aviso_pend = (f"{pend} gasto{'s' if pend > 1 else ''} sem categoria: "
+                  "`pitagoras sincronizar` ou o botão bancos do painel")
     if st.get("oculto"):
         print("saldo oculto")
+        if pend:
+            print(aviso_pend)
         return 0
     if st["estado"] == "vazio":
         print("nenhum mês cadastrado")
@@ -192,6 +201,8 @@ def cmd_status(args, con) -> int:
               f"({pj['pct']:.0f}%)")
         if st["vao_estourar"]:
             print(f"{cores.Y}vai estourar: {', '.join(st['vao_estourar'])}{cores.R}")
+    if pend:
+        print(f"{cores.Y}{aviso_pend}{cores.R}")
     restam = st["restam_dias"]
     print(cores.D + (f"fecha em {restam}d" if restam > 0 else
                       "fecha hoje" if restam == 0 else "mês encerrado") + cores.R)
@@ -200,7 +211,7 @@ def cmd_status(args, con) -> int:
 
 def cmd_painel(args, con) -> int:
     from ..server import servir
-    servir(porta=args.porta, abrir=not args.sem_navegador)
+    servir(porta=args.porta, abrir=not args.sem_navegador, banco=args.db)
     return 0
 
 

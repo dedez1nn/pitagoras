@@ -45,10 +45,16 @@ except Exception:
     print('{\"text\":\"—\",\"tooltip\":\"pitagoras indisponível\",\"class\":\"vazio\"}')
     sys.exit(0)
 
+# gastos sem categoria esperando decisão: um '?n' na pílula (não revela valor,
+# então aparece também com o saldo oculto)
+pend = st.get('pendentes') or 0
+marca_pend = f' ?{pend}' if pend else ''
+linha_pend = (f\"{pend} sem categoria · no painel, botão bancos\" if pend else '')
+
 if st.get('oculto'):
     print(json.dumps({
-        'text': '••••',
-        'tooltip': 'saldo oculto · clique no olho para mostrar',
+        'text': '••••' + marca_pend,
+        'tooltip': 'saldo oculto · clique no olho para mostrar' + ('\\n' + linha_pend if pend else ''),
         'class': 'oculto',
     }, ensure_ascii=False))
     sys.exit(0)
@@ -84,11 +90,13 @@ if pj and pj.get('base') != 'encerrado':
     linhas.append(f\"{de_onde}, fecha em {fmt(pj['total_cents'])} ({pj['pct']:.0f}%)\")
 if st.get('vao_estourar'):
     linhas.append('vai estourar: ' + ', '.join(st['vao_estourar']))
+if pend:
+    linhas.append(linha_pend)
 linhas.append('')
 linhas.append('clique: painel · direito: lançar · meio: atualizar')
 
 print(json.dumps({
-    'text': f\"{fmt(st['total_cents'], simbolo=False)}\",
+    'text': f\"{fmt(st['total_cents'], simbolo=False)}{marca_pend}\",
     'tooltip': '\n'.join(linhas),
     'class': st['estado'],
     'percentage': min(100, round(st['pct'])),

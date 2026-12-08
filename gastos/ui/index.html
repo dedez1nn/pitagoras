@@ -130,6 +130,8 @@ select option{background:#0b0c0d;color:#D7DBDE}
 }
 .tab[aria-selected="true"] .badge{background:rgba(200,206,211,0.16);color:var(--ink-2)}
 .tab .badge.alerta{background:rgba(255,90,60,0.20);color:var(--crit)}
+.btn .badge{font-size:var(--fs-micro);padding:0 5px;margin-left:4px;
+  background:rgba(255,182,39,0.20);color:var(--warn)}
 
 #app{flex:1;min-height:0;display:flex;flex-direction:column}
 .painel{padding:16px 18px;flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column}
@@ -637,6 +639,13 @@ function linhaLancamento(l, categorias, resgatePorLancamento){
 
 /* ------------------------------------------------------------- render */
 function render(){
+  /* gastos que a sincronização deixou sem categoria: selo no botão bancos */
+  const bp = $('#b-pluggy'), np = ESTADO.pendentes || 0;
+  if (bp){
+    bp.innerHTML = '🏦 bancos' + (np ? `<span class="badge" title="${np} sem categoria">${np}</span>` : '');
+    bp.title = np ? `${np} gasto${np>1?'s':''} sem categoria: clique para decidir`
+                  : 'Buscar os gastos dos bancos conectados (Meu Pluggy)';
+  }
   const sel = $('#sel-mes');
   sel.innerHTML = (ESTADO.meses||[]).map(c =>
     `<option value="${esc(c)}"${c===MES?' selected':''}>${esc(c)}</option>`).join('')

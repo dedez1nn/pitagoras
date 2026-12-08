@@ -65,6 +65,20 @@ A cor vem da classe, e as classes usam as mesmas cores dos outros módulos do
 tema. Uma categoria estourada deixa a pílula em âmbar **mesmo com o total
 dentro do orçamento** — é justamente o caso que a planilha escondia.
 
+O tooltip também traz a projeção do fechamento ("no ritmo de costume, fecha
+em...") e as categorias que vão estourar nesse ritmo. A cor da pílula não
+muda por causa dela: a classe continua sendo só o que já aconteceu.
+
+Quando a sincronização com os bancos deixa gastos sem categoria, a pílula
+ganha um `?n` (por exemplo `553,09 ?3`, ou `•••• ?3` com o saldo oculto, já
+que a contagem não revela valor). Some quando eles são decididos, pelo botão
+bancos do painel ou por `pitagoras sincronizar` no terminal.
+
+Essas linhas novas vêm de `integrations/waybar/gastos-waybar.sh`, que o
+instalador **copia** para `~/.config/waybar/`: depois de atualizar o
+repositório, rode `./integrations/waybar/instalar.sh` de novo para a barra
+pegar a versão nova.
+
 ## O botão que oculta o saldo
 
 Um segundo módulo, `image#gastos-olho`, fica colado ao `custom/gastos` e
