@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import sys
 from datetime import date, timedelta
-from pathlib import Path
 
 from .. import db, pluggy, reincidencia, sincronizar
 from ..money import fmt
@@ -121,24 +120,6 @@ def _perguntar_sem_categoria(con, itens: list[dict]) -> tuple[dict, set]:
     return categorias, ignorar
 
 
-def _backup(con, rotulo: str) -> Path:
-    """Cópia consistente do banco (API de backup do SQLite) em DATA_DIR/backups."""
-    import sqlite3
-    from datetime import datetime
-
-    from ..config import DATA_DIR
-    pasta = DATA_DIR / "backups"
-    pasta.mkdir(parents=True, exist_ok=True)
-    destino = pasta / f"gastos-{rotulo}-{datetime.now():%Y%m%d-%H%M%S}.db"
-    con.commit()
-    copia = sqlite3.connect(destino)
-    try:
-        con.backup(copia)
-    finally:
-        copia.close()
-    return destino
-
-
 def _substituir_pela_pluggy(args, con) -> int:
     """Troca todos os lançamentos pelos da Pluggy (ver sincronizar.substituir)."""
     ate = date.today()
@@ -160,7 +141,7 @@ def _substituir_pela_pluggy(args, con) -> int:
         print("  Um backup do banco é feito antes.")
         if input("  Digite SUBSTITUIR para continuar: ").strip() != "SUBSTITUIR":
             return _erro("cancelado, nada foi alterado", args)
-    backup = None if args.simular else _backup(con, "antes-substituir")
+    backup = None if args.simular else db.fazer_backup(con, "antes-substituir")
 
     sub = sincronizar.substituir(con, leitura, desde, ate)
     if args.simular:

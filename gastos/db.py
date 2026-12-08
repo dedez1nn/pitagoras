@@ -259,10 +259,75 @@ def migrar(con: sqlite3.Connection) -> None:
     con.commit()
 
 
+# ---------------------------------------------------------------- backup
+#
+# As cópias ficam em backups/, ao lado do banco. A do dia sai sozinha na
+# primeira sessão de cada dia (a waybar abre uma a cada 5 minutos) e só as
+# DIARIOS_MANTIDOS mais recentes ficam. As de antes de uma operação grande
+# (`fazer_backup` com um rótulo) nunca são apagadas.
+
+DIARIOS_MANTIDOS = 14
+_PREFIXO_DIARIO = "gastos-diario-"
+
+
+def _arquivo_do_banco(con: sqlite3.Connection) -> Path | None:
+    nome = con.execute("PRAGMA database_list").fetchone()["file"]
+    return Path(nome) if nome else None   # vazio = banco em memória
+
+
+def _copiar(con: sqlite3.Connection, destino: Path) -> Path:
+    """Cópia consistente (API de backup do SQLite, inclui o WAL). Escreve num
+    temporário e renomeia, para nunca deixar uma cópia pela metade."""
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    tmp = destino.with_name(destino.name + ".tmp")
+    copia = sqlite3.connect(tmp)
+    try:
+        con.backup(copia)
+    finally:
+        copia.close()
+    tmp.replace(destino)
+    return destino
+
+
+def fazer_backup(con: sqlite3.Connection, rotulo: str) -> Path:
+    """Cópia avulsa antes de uma operação grande; não entra na rotação."""
+    con.commit()
+    arq = _arquivo_do_banco(con)
+    if arq is None:
+        raise ValueError("banco em memória não tem backup")
+    return _copiar(con, arq.parent / "backups" / f"gastos-{rotulo}-{datetime.now():%Y%m%d-%H%M%S}.db")
+
+
+def backup_diario(con: sqlite3.Connection, hoje: date | None = None,
+                  manter: int = DIARIOS_MANTIDOS) -> Path | None:
+    """Faz a cópia do dia, se ainda não existe, e apaga as diárias além de
+    `manter`. Devolve a cópia criada (None se já havia ou não se aplica)."""
+    arq = _arquivo_do_banco(con)
+    if arq is None:
+        return None
+    pasta = arq.parent / "backups"
+    destino = pasta / f"{_PREFIXO_DIARIO}{(hoje or date.today()):%Y%m%d}.db"
+    if destino.exists():
+        return None
+    if not con.execute("SELECT 1 FROM lancamento LIMIT 1").fetchone():
+        return None   # banco ainda vazio: nada a proteger
+    feito = _copiar(con, destino)
+    diarios = sorted(pasta.glob(f"{_PREFIXO_DIARIO}*.db"), reverse=True)
+    for velho in diarios[manter:]:
+        velho.unlink(missing_ok=True)
+    return feito
+
+
 @contextmanager
 def sessao(caminho: Path | None = None) -> Iterator[sqlite3.Connection]:
     con = conectar(caminho)
     try:
+        # Antes de migrar: se uma migração der errado, a cópia do dia ainda
+        # tem o schema anterior. Num banco novo a tabela nem existe ainda.
+        try:
+            backup_diario(con)
+        except (OSError, sqlite3.Error):
+            pass   # backup nunca impede de usar o programa
         migrar(con)
         yield con
         con.commit()
