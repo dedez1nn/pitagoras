@@ -15,6 +15,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
 
 from gastos import cli, csv_import, db, print_import, reincidencia  # noqa: E402
+from gastos.cli.importar import _importar_csv  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -87,7 +88,7 @@ class Confirmar(Base):
         tty = mock.patch("sys.stdin.isatty", return_value=terminal)
         with entrada as perguntas, tty, contextlib.redirect_stdout(io.StringIO()), \
                 contextlib.redirect_stderr(io.StringIO()):
-            cli._importar_csv(args, self.con, self.arq)
+            _importar_csv(args, self.con, self.arq)
         cats = [r[0] for r in self.con.execute(
             "SELECT categoria_id FROM lancamento WHERE origem = 'extrato'")]
         return perguntas.call_count, cats

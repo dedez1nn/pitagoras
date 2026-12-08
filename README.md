@@ -189,7 +189,8 @@ gastos/
   ods_import.py    planilha -> banco
   ods_export.py    banco -> planilha, com fórmulas preservadas
   csv_import.py    extrato do Inter/Nubank -> banco, sem duplicar
-  cli.py           todos os comandos
+  acoes.py         casos de uso comuns à CLI e ao painel (lançar, criar mês)
+  cli/             os comandos, um módulo por grupo
   server.py        painel (http.server da stdlib)
   ui/index.html    o painel em si
 ```

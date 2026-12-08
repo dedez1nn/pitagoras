@@ -38,7 +38,7 @@ não mudaram: continuam somando por `ciclo_id`.
                      └────────┬───────┘                │
                               ▼                        ▼
                         ┌──────────┐            ┌────────────┐
-   entrada              │  cli.py  │            │ server.py  │
+   entrada              │  cli/    │            │ server.py  │
                         └────┬─────┘            └─────┬──────┘
                              └──────────┬─────────────┘
                                         ▼
@@ -64,7 +64,7 @@ As superfícies não têm lógica de domínio própria: o rofi chama
 chama `pitagoras status --json`. Um comportamento corrigido num lugar vale em
 todas.
 
-`cli.py` e `server.py` só traduzem: argumentos ou JSON na entrada, texto ou
+`cli/` e `server.py` só traduzem: argumentos ou JSON na entrada, texto ou
 JSON na saída. Interpretar o que foi digitado, recusar o que não faz sentido
 e gravar fica em `acoes.py`, que as duas chamam. Quando cada uma tinha a sua
 cópia, elas divergiram: o painel ignorava `cartao` na linha e gravava o gasto
@@ -94,7 +94,7 @@ waybar), mantido só até toda instalação ter migrado para `status`; ver
 | `ods_export.py` | banco → planilha, com fórmulas vivas |
 | `csv_import.py` | extrato bancário (Inter, Nubank) → banco |
 | `acoes.py` | casos de uso comuns à CLI e ao painel (lançar, criar mês) |
-| `cli.py` | todos os comandos |
+| `cli/` | os comandos: um módulo por grupo (`lancamentos`, `meses`, `importar`, `openfinance`...), cada um registra os próprios subcomandos; `__init__` monta o parser |
 | `server.py` | rotas do painel |
 | `ui/index.html` | o painel |
 
