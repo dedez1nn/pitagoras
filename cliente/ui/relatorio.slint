@@ -1,0 +1,256 @@
+// Aba Relatório: os meses recentes contra os anteriores (gastos/relatorio.py).
+// Tudo chega calculado do servidor; aqui só se desenha.
+
+import { Tema, Familias, Cartao, Nota, Sobrescrito, TituloSecao, Centro } from "comum.slint";
+
+export struct IndRel {
+    nome: string,
+    valor: string,
+    antes: string,
+    direcao: string,
+    // "bom" | "ruim" | "neutro"
+    tipo: string,
+    // tendência, em 150 × 30
+    spark: string,
+}
+export struct BarraMes {
+    rotulo: string,
+    // frações da altura do gráfico
+    consumo: float,
+    investido: float,
+    receb: float,
+    parcial: bool,
+    // 0 recente, 1 anterior, 2 fora da comparação
+    grupo: int,
+}
+export struct Destaque { tipo: string, texto: string }
+export struct GrupoRel { nome: string, antes: string, agora: string, delta: float, tipo: string }
+export struct Lugar { nome: string, valor: string }
+
+export global Relatorio {
+    // "carregando" | "ok" | "pouco" | "erro"
+    in property <string> situacao: "carregando";
+    in property <string> evolucao;
+    in property <string> contra;
+    in property <[IndRel]> indicadores;
+    in property <[BarraMes]> meses;
+    in property <string> extremos;
+    in property <[Destaque]> destaques;
+    in property <[GrupoRel]> grupos;
+    in property <[Lugar]> novos;
+    in property <[Lugar]> subiram;
+    in property <[Lugar]> sumiram;
+    in property <[Lugar]> cairam;
+}
+
+component ListaLugares inherits VerticalLayout {
+    in property <string> titulo;
+    in property <[Lugar]> itens;
+    in property <bool> sempre: true;
+    spacing: 6px;
+    if root.sempre || root.itens.length > 0: Sobrescrito { text: root.titulo; }
+    for l in root.itens: HorizontalLayout {
+        spacing: 10px;
+        Text { text: l.nome; font-size: 14px; color: Tema.texto; overflow: elide; horizontal-stretch: 1; }
+        Text { text: l.valor + "/mês"; font-size: 14px; color: Tema.suave; }
+    }
+    if root.sempre && root.itens.length == 0: Nota { text: "nada relevante"; font-size: 13px; }
+}
+
+export component AbaRelatorio inherits VerticalLayout {
+    padding-top: 40px;
+    spacing: 18px;
+
+    if Relatorio.situacao == "carregando": Text {
+        text: "Gerando o relatório…";
+        color: Tema.suave;
+        horizontal-alignment: center;
+    }
+    if Relatorio.situacao == "erro": Text {
+        text: "Não deu para gerar o relatório.";
+        color: Tema.estouro;
+        horizontal-alignment: center;
+    }
+    if Relatorio.situacao == "pouco": Text {
+        text: "São precisos ao menos 2 meses fechados para comparar.";
+        color: Tema.suave;
+        horizontal-alignment: center;
+    }
+
+    if Relatorio.situacao == "ok": VerticalLayout {
+        spacing: 22px;
+
+        // ---------------------------------------------------- evolução
+        VerticalLayout {
+            spacing: 6px;
+            TituloSecao { text: "Evolução · " + Relatorio.evolucao; }
+            Nota { text: "média por mês contra " + Relatorio.contra; }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            for k in Relatorio.indicadores: Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 2px;
+                border-width: 1px;
+                border-color: Tema.linha;
+                background: Tema.cartao;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 4px;
+                    Sobrescrito { text: k.nome; wrap: word-wrap; letter-spacing: 1.2px; }
+                    Text {
+                        text: k.valor;
+                        font-family: Familias.valor;
+                        font-size: 22px;
+                        color: Tema.texto;
+                    }
+                    Nota { text: "antes " + k.antes; font-size: 12px; }
+                    Text {
+                        text: k.direcao;
+                        font-size: 13px;
+                        font-weight: 500;
+                        color: k.tipo == "bom" ? Tema.ok : k.tipo == "ruim" ? Tema.estouro : Tema.suave;
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Path {
+                            width: 150px;
+                            height: 30px;
+                            viewbox-width: 150;
+                            viewbox-height: 30;
+                            commands: k.spark;
+                            stroke: Tema.suave;
+                            stroke-width: 1.3px;
+                            fill: transparent;
+                        }
+                    }
+                }
+            }
+        }
+
+        // -------------------------------------------------- mês a mês
+        VerticalLayout {
+            spacing: 6px;
+            TituloSecao { text: "Mês a mês"; }
+            HorizontalLayout {
+                spacing: 16px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    Centro { Rectangle { width: 12px; height: 12px; background: Tema.suave.with-alpha(0.45); } }
+                    Nota { text: "gasto"; font-size: 13px; }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Centro { Rectangle { width: 12px; height: 12px; background: Tema.destaque; } }
+                    Nota { text: "investido"; font-size: 13px; }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Centro { Rectangle { width: 14px; height: 2px; background: Tema.ok; } }
+                    Nota { text: "recebimento"; font-size: 13px; }
+                }
+                Nota { text: "apagado = parcial · " + Relatorio.extremos; font-size: 13px; horizontal-stretch: 1; }
+            }
+        }
+        HorizontalLayout {
+            height: 190px;
+            spacing: 6px;
+            for m in Relatorio.meses: VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 6px;
+                Rectangle {
+                    vertical-stretch: 1;
+                    opacity: m.parcial ? 0.4 : 1;
+                    Rectangle {
+                        x: parent.width * 0.16;
+                        width: parent.width * 0.68;
+                        height: parent.height * m.consumo;
+                        y: parent.height - self.height;
+                        background: Tema.suave.with-alpha(0.45);
+                    }
+                    Rectangle {
+                        x: parent.width * 0.16;
+                        width: parent.width * 0.68;
+                        height: parent.height * m.investido;
+                        y: parent.height * (1 - m.consumo - m.investido);
+                        background: Tema.destaque;
+                    }
+                    if m.receb > 0: Rectangle {
+                        x: parent.width * 0.06;
+                        width: parent.width * 0.88;
+                        height: 2px;
+                        y: parent.height * (1 - m.receb) - 1px;
+                        background: Tema.ok;
+                    }
+                }
+                Text {
+                    text: m.rotulo;
+                    font-size: 12px;
+                    color: m.grupo == 0 ? Tema.texto : Tema.suave;
+                    font-weight: m.grupo == 0 ? 500 : 400;
+                    opacity: m.grupo == 2 ? 0.6 : 1;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        // ------------------------------------------- destaques e grupos
+        HorizontalLayout {
+            spacing: 18px;
+            Cartao {
+                titulo: "DESTAQUES";
+                width: (root.width - 18px) / 2;
+                for d in Relatorio.destaques: HorizontalLayout {
+                    spacing: 10px;
+                    Text {
+                        width: 12px;
+                        text: d.tipo == "bom" ? "+" : d.tipo == "ruim" ? "−" : "·";
+                        font-weight: 600;
+                        color: d.tipo == "bom" ? Tema.ok : d.tipo == "ruim" ? Tema.estouro : Tema.suave;
+                    }
+                    Text { text: d.texto; font-size: 14px; color: Tema.texto; wrap: word-wrap; horizontal-stretch: 1; }
+                }
+            }
+            Cartao {
+                titulo: "POR TIPO DE GASTO · ANTES → AGORA";
+                width: (root.width - 18px) / 2;
+                for g in Relatorio.grupos: HorizontalLayout {
+                    spacing: 10px;
+                    Text { text: g.nome; font-size: 14px; color: Tema.texto; overflow: elide; horizontal-stretch: 1; min-width: 80px; }
+                    Text { text: g.antes; font-size: 14px; color: Tema.suave; width: 96px; horizontal-alignment: right; }
+                    Text { text: g.agora; font-size: 14px; color: Tema.texto; width: 96px; horizontal-alignment: right; }
+                    Rectangle {
+                        width: 70px;
+                        Rectangle {
+                            x: 0;
+                            height: 6px;
+                            width: parent.width * g.delta;
+                            border-radius: 3px;
+                            background: g.tipo == "bom" ? Tema.ok : g.tipo == "ruim" ? Tema.estouro : Tema.linha;
+                        }
+                    }
+                }
+            }
+        }
+
+        // ----------------------------------------------------- lugares
+        HorizontalLayout {
+            spacing: 18px;
+            Cartao {
+                width: (root.width - 18px) / 2;
+                ListaLugares { titulo: "GASTO NOVO"; itens: Relatorio.novos; }
+                ListaLugares { titulo: "SUBIU"; itens: Relatorio.subiram; sempre: false; }
+            }
+            Cartao {
+                width: (root.width - 18px) / 2;
+                ListaLugares { titulo: "PAROU DE GASTAR"; itens: Relatorio.sumiram; }
+                ListaLugares { titulo: "CAIU"; itens: Relatorio.cairam; sempre: false; }
+            }
+        }
+        Nota {
+            text: "Grupos vêm do tipo de gasto que o banco informa. Mercado, saúde, educação, transporte e pet aparecem sem julgamento: gastar menos ali não é melhora por si. A sobra usa o recebimento cadastrado em cada mês. Investido é o que ficou aplicado: o que voltou por resgate (a reserva da fatura) não conta.";
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+}

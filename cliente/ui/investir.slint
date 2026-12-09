@@ -1,0 +1,209 @@
+// Aba Investir: indicadores do Banco Central, o simulador "parcelar ou pagar
+// à vista", aporte (com a projeção do saldo) e resgate.
+
+import { Tema, Familias, Campo, Seletor, BotaoPrimario, BotaoContorno, Cartao, Nota, Sobrescrito, TituloSecao } from "comum.slint";
+
+export struct Indicador { nome: string, valor: string, detalhe: string }
+export struct Projecao { meses: string, nominal: string, real: string }
+export struct Resgate { nome: string, destino: string, valor: string }
+
+export global Investimento {
+    in property <[Indicador]> indicadores;
+    in property <string> fonte-indicadores;
+    in property <string> saldo;
+    in property <bool> tem-saldo;
+    in property <[Projecao]> projecao;
+    in property <[Resgate]> resgates;
+    // opção 0 é "sem associar"
+    in property <[string]> lancamentos;
+    in-out property <int> resgate-lanc: 0;
+
+    in-out property <string> pc-valor;
+    in-out property <string> pc-n;
+    in-out property <string> pc-pmt;
+    in property <string> pc-linha1;
+    in property <string> pc-linha2;
+    in property <bool> pc-vale;
+    in property <string> pc-erro;
+
+    in-out property <string> ap-valor;
+    in-out property <string> ap-nome;
+    in property <string> ap-erro;
+
+    in-out property <string> rs-valor;
+    in-out property <string> rs-nome;
+    in property <string> rs-erro;
+
+    in property <bool> ocupado;
+
+    callback calcular();
+    callback aportar();
+    callback resgatar();
+}
+
+component Erro inherits Text {
+    font-size: 14px;
+    color: Tema.estouro;
+    wrap: word-wrap;
+}
+
+export component AbaInvestir inherits VerticalLayout {
+    padding-top: 40px;
+    spacing: 18px;
+
+    HorizontalLayout {
+        spacing: 18px;
+        // ------------------------------------------------- indicadores
+        Cartao {
+            titulo: "INDICADORES · BANCO CENTRAL";
+            width: (root.width - 18px) / 2;
+            HorizontalLayout {
+                spacing: 18px;
+                for k in Investimento.indicadores: VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Sobrescrito { text: k.nome; }
+                    Text {
+                        text: k.valor;
+                        font-family: Familias.valor;
+                        font-size: 28px;
+                        color: Tema.texto;
+                    }
+                    Nota { text: k.detalhe; font-size: 12px; }
+                }
+            }
+            Nota { text: Investimento.fonte-indicadores; font-size: 12px; wrap: word-wrap; }
+        }
+        // ------------------------------------------------ parcelamento
+        Cartao {
+            titulo: "PARCELAR OU PAGAR À VISTA?";
+            width: (root.width - 18px) / 2;
+            Campo {
+                texto <=> Investimento.pc-valor;
+                dica: "valor à vista · 1000,00";
+                aceito => { Investimento.calcular(); }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Campo {
+                    texto <=> Investimento.pc-n;
+                    dica: "parcelas · 10";
+                    aceito => { Investimento.calcular(); }
+                }
+                Campo {
+                    texto <=> Investimento.pc-pmt;
+                    dica: "parcela · 110,00";
+                    aceito => { Investimento.calcular(); }
+                }
+            }
+            BotaoContorno {
+                texto: "Calcular";
+                altura: 40px;
+                habilitado: !Investimento.ocupado;
+                clicado => { Investimento.calcular(); }
+            }
+            if Investimento.pc-erro != "": Erro { text: Investimento.pc-erro; }
+            if Investimento.pc-linha1 != "": VerticalLayout {
+                spacing: 4px;
+                Text { text: Investimento.pc-linha1; font-size: 14px; color: Tema.suave; wrap: word-wrap; }
+                Text {
+                    text: Investimento.pc-linha2;
+                    font-weight: 500;
+                    color: Investimento.pc-vale ? Tema.ok : Tema.estouro;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 18px;
+        // ------------------------------------------------------- aporte
+        Cartao {
+            titulo: "INVESTIR";
+            width: (root.width - 18px) / 2;
+            Campo {
+                texto <=> Investimento.ap-valor;
+                dica: "valor · 150,00";
+                aceito => { Investimento.aportar(); }
+            }
+            Campo {
+                texto <=> Investimento.ap-nome;
+                dica: "nome (opcional) · CDB, poupança…";
+                aceito => { Investimento.aportar(); }
+            }
+            BotaoPrimario {
+                texto: "Aportar";
+                habilitado: !Investimento.ocupado;
+                clicado => { Investimento.aportar(); }
+            }
+            if Investimento.ap-erro != "": Erro { text: Investimento.ap-erro; }
+            Rectangle { height: 4px; }
+            HorizontalLayout {
+                Text { text: "Total investido"; color: Tema.texto; horizontal-stretch: 1; vertical-alignment: center; }
+                Text { text: Investimento.saldo; font-family: Familias.valor; font-size: 22px; color: Tema.texto; }
+            }
+            if Investimento.tem-saldo: VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    Sobrescrito { text: "MESES"; horizontal-stretch: 1; }
+                    Sobrescrito { text: "NOMINAL"; width: 130px; horizontal-alignment: right; }
+                    Sobrescrito { text: "REAL"; width: 130px; horizontal-alignment: right; }
+                }
+                for p in Investimento.projecao: HorizontalLayout {
+                    Text { text: p.meses; font-size: 14px; color: Tema.suave; horizontal-stretch: 1; }
+                    Text { text: p.nominal; font-size: 14px; color: Tema.texto; width: 130px; horizontal-alignment: right; }
+                    Text { text: p.real; font-size: 14px; color: Tema.texto; width: 130px; horizontal-alignment: right; }
+                }
+                Nota {
+                    text: "Real é descontada a inflação (IPCA): o que o dinheiro compra depois, não só o número.";
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+            if !Investimento.tem-saldo: Nota {
+                text: "Aportar conta como gasto na categoria Investimento, igual a qualquer outro lançamento.";
+                wrap: word-wrap;
+            }
+        }
+        // ------------------------------------------------------ resgate
+        Cartao {
+            titulo: "RESGATAR";
+            width: (root.width - 18px) / 2;
+            Nota {
+                text: "Tirou dinheiro do investimento para pagar algo? Associe ao lançamento: ele continua contando no orçamento do mês, só fica marcado de onde saiu o dinheiro.";
+                wrap: word-wrap;
+            }
+            Campo {
+                texto <=> Investimento.rs-valor;
+                dica: "valor · 68,00";
+                aceito => { Investimento.resgatar(); }
+            }
+            Campo {
+                texto <=> Investimento.rs-nome;
+                dica: "nome (opcional) · jogo";
+                aceito => { Investimento.resgatar(); }
+            }
+            Seletor {
+                height: 40px;
+                opcoes: Investimento.lancamentos;
+                atual: Investimento.resgate-lanc;
+                escolhido(k) => { Investimento.resgate-lanc = k; }
+            }
+            BotaoContorno {
+                texto: "Resgatar";
+                altura: 40px;
+                habilitado: !Investimento.ocupado;
+                clicado => { Investimento.resgatar(); }
+            }
+            if Investimento.rs-erro != "": Erro { text: Investimento.rs-erro; }
+            for r in Investimento.resgates: HorizontalLayout {
+                spacing: 8px;
+                Text { text: r.nome; font-size: 14px; color: Tema.texto; overflow: elide; }
+                if r.destino != "": Text { text: "→ " + r.destino; font-size: 13px; color: Tema.obs; overflow: elide; horizontal-stretch: 1; }
+                if r.destino == "": Rectangle { horizontal-stretch: 1; }
+                Text { text: r.valor; font-size: 14px; color: Tema.texto; }
+            }
+        }
+    }
+}

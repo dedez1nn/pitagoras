@@ -1,0 +1,414 @@
+// Peças comuns do cliente: tema Ágora (claro e escuro), ícones e os
+// componentes que as telas compartilham.
+
+import { Familias } from "fontes.slint";
+
+export { Familias }
+
+export global Tema {
+    in-out property <bool> escuro: false;
+    out property <color> fundo: escuro ? #2E332C : #F1EBDD;
+    out property <color> cartao: escuro ? #353B33 : #F6F1E6;
+    out property <color> texto: escuro ? #F1EBDD : #343A32;
+    out property <color> suave: escuro ? #B9B4A6 : #5E625A;
+    out property <color> linha: escuro ? #474E44 : #DED3BE;
+    out property <color> linha-suave: escuro ? #F1EBDD12 : #343A3212;
+    out property <color> primaria: escuro ? #F1EBDD : #343A32;
+    out property <color> sobre-prim: escuro ? #343A32 : #F1EBDD;
+    out property <color> ok: escuro ? #A3B092 : #66745A;
+    out property <color> limite: #C1A36B;
+    out property <color> estouro: escuro ? #D9967B : #A65F45;
+    out property <color> destaque: #C1A36B;
+    // Observações (projeção, fora do gasto): bronze, para não se confundirem
+    // com os números nem com os estados.
+    out property <color> obs: escuro ? #D4BA86 : #7A6034;
+    out property <color> obs-trilha: escuro ? #D4BA8666 : #C1A36B9E;
+    out property <color> obs-estouro: escuro ? #D9967B73 : #A65F456B;
+    out property <color> alerta-bg: escuro ? #D9967B2E : #A65F4529;
+
+    public pure function cor-estado(e: string) -> color {
+        return e == "crit" ? estouro : e == "warn" ? limite : ok;
+    }
+}
+
+export global Icones {
+    out property <string> esquerda: "M15 18L9 12L15 6";
+    out property <string> direita: "M9 18L15 12L9 6";
+    out property <string> mais: "M5 12H19M12 5V19";
+    out property <string> atualizar: "M21 12a9 9 0 1 1-2.64-6.36L21 8M21 3v5h-5";
+    out property <string> lua: "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z";
+    out property <string> sol: "M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4";
+    out property <string> camera: "M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3zM15 13a3 3 0 1 1-6 0a3 3 0 1 1 6 0z";
+    out property <string> baixar: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3";
+    out property <string> banco: "M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 2l8 5H4z";
+    out property <string> lixo: "M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2";
+    out property <string> externo: "M15 3h6v6M10 14L21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6";
+    out property <string> fechar: "M18 6L6 18M6 6l12 12";
+    out property <string> abaixo: "M6 9l6 6 6-6";
+    out property <string> certo: "M5 12l5 5L20 7";
+    out property <string> arquivo: "M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6";
+}
+
+export component Icone inherits Path {
+    in property <color> cor: Tema.texto;
+    in property <length> tamanho: 16px;
+    width: tamanho;
+    height: tamanho;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: cor;
+    stroke-width: 1.6px;
+    fill: transparent;
+}
+
+export component Centro inherits VerticalLayout {
+    alignment: center;
+    horizontal-stretch: 0;
+}
+
+export component BotaoIcone inherits Rectangle {
+    in property <string> icone;
+    in property <string> dica;
+    in property <bool> habilitado: true;
+    callback clicado();
+    width: 40px;
+    height: 40px;
+    border-radius: 2px;
+    background: ta.has-hover && habilitado ? Tema.linha-suave : transparent;
+    accessible-role: button;
+    accessible-label: dica;
+    Icone {
+        commands: root.icone;
+        cor: root.habilitado ? Tema.suave : Tema.linha;
+    }
+    ta := TouchArea {
+        mouse-cursor: root.habilitado ? pointer : default;
+        clicked => { if (root.habilitado) { root.clicado(); } }
+    }
+}
+
+export component BotaoTexto inherits Rectangle {
+    in property <string> texto;
+    in property <string> dica;
+    in property <string> icone;
+    in property <color> cor: Tema.texto;
+    in property <length> tamanho-fonte: 15px;
+    callback clicado();
+    height: 40px;
+    border-radius: 2px;
+    background: ta.has-hover ? Tema.linha-suave : transparent;
+    accessible-role: button;
+    accessible-label: root.texto != "" ? root.texto : root.dica;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        if root.icone != "": Centro {
+            Icone { commands: root.icone; cor: root.cor; }
+        }
+        if root.texto != "": Text {
+            text: root.texto;
+            color: root.cor;
+            font-size: root.tamanho-fonte;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicado(); }
+    }
+}
+
+export component Sobrescrito inherits Text {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 2px;
+    color: Tema.suave;
+}
+
+export component TituloSecao inherits Text {
+    font-family: Familias.titulo;
+    font-size: 26px;
+    letter-spacing: 0.6px;
+    color: Tema.texto;
+}
+
+export component Nota inherits Text {
+    font-size: 13px;
+    color: Tema.suave;
+    vertical-alignment: center;
+}
+
+export component Divisor inherits Rectangle {
+    height: 1px;
+    background: Tema.linha;
+}
+
+/// Campo de texto de uma linha, com dica quando vazio.
+export component Campo inherits Rectangle {
+    in-out property <string> texto;
+    in property <string> dica;
+    in property <bool> a-direita: false;
+    in property <bool> somente-leitura: false;
+    in property <bool> alerta: false;
+    in property <length> tamanho-fonte: 15px;
+    callback editado(string);
+    callback aceito();
+    public function focar() { ti.focus(); }
+    height: 40px;
+    min-width: 60px;
+    border-radius: 2px;
+    border-width: 1px;
+    border-color: ti.has-focus ? Tema.destaque : root.alerta ? Tema.estouro : Tema.linha;
+    background: Tema.cartao;
+    ti := TextInput {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text <=> root.texto;
+        font-size: root.tamanho-fonte;
+        color: Tema.texto;
+        selection-background-color: Tema.destaque.with-alpha(0.4);
+        vertical-alignment: center;
+        horizontal-alignment: root.a-direita ? right : left;
+        single-line: true;
+        read-only: root.somente-leitura;
+        edited => { root.editado(self.text); }
+        accepted => { root.aceito(); }
+    }
+    if ti.text == "": Text {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text: root.dica;
+        font-size: root.tamanho-fonte;
+        color: Tema.suave.with-alpha(0.6);
+        vertical-alignment: center;
+        horizontal-alignment: root.a-direita ? right : left;
+        overflow: elide;
+    }
+}
+
+/// Lista de escolha: mostra a opção atual e abre as outras por cima.
+export component Seletor inherits Rectangle {
+    in property <[string]> opcoes;
+    in property <int> atual: -1;
+    in property <string> vazio: "escolher…";
+    in property <bool> pendente: false;
+    callback escolhido(int);
+    height: 36px;
+    min-width: 80px;
+    border-radius: 2px;
+    border-width: 1px;
+    border-color: ta.has-hover ? Tema.destaque : root.pendente ? Tema.estouro : Tema.linha;
+    background: ta.has-hover ? Tema.linha-suave : Tema.cartao;
+    accessible-role: combobox;
+    accessible-value: root.atual >= 0 && root.atual < root.opcoes.length ? root.opcoes[root.atual] : root.vazio;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 6px;
+        Text {
+            text: root.atual >= 0 && root.atual < root.opcoes.length ? root.opcoes[root.atual] : root.vazio;
+            font-size: 14px;
+            color: root.atual >= 0 ? Tema.texto : root.pendente ? Tema.estouro : Tema.suave;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Centro { Icone { commands: Icones.abaixo; tamanho: 14px; cor: Tema.suave; } }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { lista.show(); }
+    }
+    lista := PopupWindow {
+        x: 0;
+        y: root.height + 2px;
+        width: max(root.width, 220px);
+        height: min(330px, root.opcoes.length * 34px + 10px);
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Tema.fundo;
+            border-width: 1px;
+            border-color: Tema.linha;
+            border-radius: 2px;
+            drop-shadow-blur: 12px;
+            drop-shadow-color: #00000033;
+            Flickable {
+                x: 1px;
+                y: 5px;
+                width: parent.width - 2px;
+                height: parent.height - 10px;
+                content-height: root.opcoes.length * 34px;
+                VerticalLayout {
+                    for o[k] in root.opcoes: Rectangle {
+                        height: 34px;
+                        background: op-ta.has-hover ? Tema.linha-suave : k == root.atual ? Tema.destaque.with-alpha(0.14) : transparent;
+                        Text {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            text: o;
+                            font-size: 14px;
+                            color: Tema.texto;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        op-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.escolhido(k);
+                                lista.close();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Caixa de marcar.
+export component Marcador inherits Rectangle {
+    in property <bool> marcado;
+    in property <string> rotulo;
+    callback alternado();
+    width: 20px;
+    height: 20px;
+    border-radius: 2px;
+    border-width: 1.5px;
+    border-color: root.marcado ? Tema.ok : Tema.suave;
+    background: root.marcado ? Tema.ok : transparent;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: root.marcado;
+    accessible-label: root.rotulo;
+    if root.marcado: Icone {
+        x: 2px;
+        y: 2px;
+        commands: Icones.certo;
+        tamanho: 16px;
+        cor: Tema.fundo;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.alternado(); }
+    }
+}
+
+/// Botão cheio, para a ação principal de uma caixa ou cartão.
+export component BotaoPrimario inherits Rectangle {
+    in property <string> texto;
+    in property <bool> habilitado: true;
+    in property <bool> perigo: false;
+    callback clicado();
+    height: 40px;
+    min-width: 96px;
+    border-radius: 2px;
+    background: !root.habilitado ? Tema.linha : root.perigo ? Tema.estouro : ta.has-hover ? Tema.primaria.mix(Tema.destaque, 0.88) : Tema.primaria;
+    accessible-role: button;
+    accessible-label: root.texto;
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        Text {
+            text: root.texto;
+            font-weight: 500;
+            color: !root.habilitado ? Tema.suave : root.perigo ? Tema.fundo : Tema.sobre-prim;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: root.habilitado ? pointer : default;
+        clicked => { if (root.habilitado) { root.clicado(); } }
+    }
+}
+
+/// Botão com contorno, para ações secundárias.
+export component BotaoContorno inherits Rectangle {
+    in property <string> texto;
+    in property <bool> habilitado: true;
+    in property <length> altura: 32px;
+    callback clicado();
+    height: root.altura;
+    border-radius: 2px;
+    border-width: 1px;
+    border-color: Tema.linha;
+    background: ta.has-hover && root.habilitado ? Tema.linha-suave : transparent;
+    accessible-role: button;
+    accessible-label: root.texto;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.texto;
+            font-size: 14px;
+            color: root.habilitado ? Tema.texto : Tema.suave;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: root.habilitado ? pointer : default;
+        clicked => { if (root.habilitado) { root.clicado(); } }
+    }
+}
+
+/// Cartão com borda fina, para agrupar um assunto.
+export component Cartao inherits Rectangle {
+    in property <string> titulo;
+    border-radius: 2px;
+    border-width: 1px;
+    border-color: Tema.linha;
+    background: Tema.cartao;
+    VerticalLayout {
+        padding: 22px;
+        spacing: 12px;
+        alignment: start;
+        if root.titulo != "": Sobrescrito { text: root.titulo; }
+        @children
+    }
+}
+
+/// Caixa sobre a tela, com o fundo escurecido. `cheia` ocupa quase a altura
+/// toda (para listas); sem ela a caixa tem a altura do conteúdo.
+export component Caixa inherits Rectangle {
+    in property <string> titulo;
+    in property <length> largura: 640px;
+    in property <bool> cheia: false;
+    callback fechar();
+    background: #1A1D1999;
+    TouchArea { clicked => { root.fechar(); } }
+    painel := Rectangle {
+        width: min(root.largura, root.width - 48px);
+        height: root.cheia ? root.height - 64px : min(corpo.preferred-height, root.height - 48px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        border-radius: 4px;
+        background: Tema.fundo;
+        border-width: 1px;
+        border-color: Tema.linha;
+        TouchArea { }
+        corpo := VerticalLayout {
+            padding: 28px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    text: root.titulo;
+                    font-family: Familias.titulo;
+                    font-size: 24px;
+                    color: Tema.texto;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                Centro {
+                    BotaoIcone { icone: Icones.fechar; dica: "Fechar (Esc)"; clicado => { root.fechar(); } }
+                }
+            }
+            @children
+        }
+    }
+}

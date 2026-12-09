@@ -17,9 +17,14 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 slint::include_modules!();
+
+mod caixas;
+mod importar;
+mod investir;
+mod relatorio;
 
 const PORTA_PADRAO: u16 = 8777;
 const MESES: [&str; 12] = [
@@ -113,25 +118,35 @@ fn buscar_estado(mes: Option<&str>) -> Result<Value, String> {
     resposta(agente(Duration::from_secs(30)).get(&url).call())
 }
 
-fn enviar(metodo: &str, caminho: &str, corpo: Value) -> Result<Value, String> {
+/// Chamada crua: devolve o código e o corpo também quando o servidor recusa
+/// (o 409 dos prints traz os conflitos no corpo).
+fn chamar(metodo: &str, caminho: &str, corpo: Value, espera: Duration) -> Result<(u16, Value), String> {
     garantir_servidor()?;
     let url = format!("{}{}", base(), caminho);
-    let a = agente(Duration::from_secs(60));
-    match metodo {
-        "DELETE" => resposta(a.delete(&url).call()),
-        _ => resposta(a.post(&url).send_json(corpo)),
+    let a = agente(espera);
+    let r = match metodo {
+        "GET" => a.get(&url).call(),
+        "DELETE" => a.delete(&url).call(),
+        "PUT" => a.put(&url).send_json(corpo),
+        _ => a.post(&url).send_json(corpo),
+    };
+    match r {
+        Ok(r) => {
+            let codigo = r.status();
+            Ok((codigo, r.into_json::<Value>().map_err(|e| e.to_string())?))
+        }
+        Err(ureq::Error::Status(codigo, r)) => Ok((codigo, r.into_json().unwrap_or(Value::Null))),
+        Err(ureq::Error::Transport(t)) => Err(format!("sem resposta do servidor ({t})")),
     }
 }
 
-fn abrir_painel_web() {
-    let url = base();
-    #[cfg(target_os = "windows")]
-    let r = Command::new("cmd").args(["/C", "start", "", &url]).spawn();
-    #[cfg(target_os = "macos")]
-    let r = Command::new("open").arg(&url).spawn();
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let r = Command::new("xdg-open").arg(&url).spawn();
-    let _ = r;
+/// Chamada que só serve se der certo: recusa vira `Err` com o texto do servidor.
+fn enviar_com(metodo: &str, caminho: &str, corpo: Value, espera: Duration) -> Result<Value, String> {
+    let (codigo, v) = chamar(metodo, caminho, corpo, espera)?;
+    if codigo >= 400 || v["ok"].as_bool() == Some(false) {
+        return Err(v["erro"].as_str().map(str::to_string).unwrap_or(format!("o servidor recusou ({codigo})")));
+    }
+    Ok(v)
 }
 
 // --------------------------------------------------------------- preferência
@@ -165,9 +180,8 @@ fn gravar_tema(escuro: bool) {
 
 // ---------------------------------------------------------------- formatação
 
-/// "R$ 1.246,91", com espaço inquebrável: valor nunca se parte em duas linhas.
-fn rs(centavos: i64) -> String {
-    let sinal = if centavos < 0 { "−" } else { "" };
+/// "1.246,91": o número sem o símbolo, como se digita.
+fn num(centavos: i64) -> String {
     let c = centavos.unsigned_abs();
     let inteiro = (c / 100).to_string();
     let mut milhar = String::new();
@@ -177,11 +191,69 @@ fn rs(centavos: i64) -> String {
         }
         milhar.push(ch);
     }
-    format!("{sinal}R$\u{a0}{milhar},{:02}", c % 100)
+    format!("{}{milhar},{:02}", if centavos < 0 { "-" } else { "" }, c % 100)
+}
+
+/// "R$ 1.246,91", com espaço inquebrável: valor nunca se parte em duas linhas.
+fn rs(centavos: i64) -> String {
+    let sinal = if centavos < 0 { "−" } else { "" };
+    format!("{sinal}R$\u{a0}{}", num(centavos.abs()))
+}
+
+/// Valor digitado ("1.234,56", "R$ 18,5") em centavos, como o painel web lê.
+fn ler_valor(texto: &str) -> Option<i64> {
+    let limpo: String = texto
+        .replace('.', "")
+        .replace(',', ".")
+        .chars()
+        .filter(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    let v: f64 = limpo.parse().ok()?;
+    Some((v * 100.0).round() as i64)
+}
+
+/// "2026-11-19" vira "19/11/2026".
+fn data_br(iso: &str) -> String {
+    let p: Vec<&str> = iso.split('-').collect();
+    if p.len() == 3 {
+        format!("{}/{}/{}", p[2], p[1], p[0])
+    } else {
+        iso.to_string()
+    }
+}
+
+/// "19/11/2026" ou "19/11/26" vira "2026-11-19"; `None` se não for uma data.
+fn data_iso(br: &str) -> Option<String> {
+    let p: Vec<u32> = br.trim().split('/').map(|x| x.trim().parse().ok()).collect::<Option<_>>()?;
+    let [d, m, a] = p[..] else { return None };
+    let a = if a < 100 { a + 2000 } else { a };
+    let dias = [31, if a % 4 == 0 && (a % 100 != 0 || a % 400 == 0) { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if !(1..=12).contains(&m) || d < 1 || d > dias[m as usize - 1] || !(2000..=2100).contains(&a) {
+        return None;
+    }
+    Some(format!("{a:04}-{m:02}-{d:02}"))
+}
+
+fn base64(dados: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(dados.len().div_ceil(3) * 4);
+    for c in dados.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        s.push(T[(n >> 18 & 63) as usize] as char);
+        s.push(T[(n >> 12 & 63) as usize] as char);
+        s.push(if c.len() > 1 { T[(n >> 6 & 63) as usize] as char } else { '=' });
+        s.push(if c.len() > 2 { T[(n & 63) as usize] as char } else { '=' });
+    }
+    s
 }
 
 fn pct(p: f64) -> String {
     format!("{}%", p.round() as i64)
+}
+
+/// "14,90%", com as casas pedidas.
+fn pct_casas(p: f64, casas: usize) -> String {
+    format!("{p:.casas$}%").replace('.', ",")
 }
 
 /// "2026-11-19" vira "19/11".
@@ -214,6 +286,11 @@ fn f(v: &Value) -> f64 {
 
 fn s(v: &Value) -> &str {
     v.as_str().unwrap_or("")
+}
+
+/// Nome como o banco manda, com os espaços repetidos reduzidos a um.
+fn nome_limpo(v: &Value) -> String {
+    s(v).split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn modelo<T: Clone + 'static>(itens: Vec<T>) -> ModelRc<T> {
@@ -252,7 +329,6 @@ struct Sessao {
     proximo_rotulo: String,
     estado: Option<Value>,
     filtro: String,
-    novo_mes_pedido: Option<Instant>,
     carregou: bool,
     grafico: Option<Grafico>,
     largura_grafico: f64,
@@ -335,24 +411,52 @@ fn carregar(app: &App, mes: Option<String>) {
 /// Chamada que altera dados: ao voltar com `estado`, a tela é redesenhada com
 /// ele, sem segunda ida ao servidor.
 fn alterar(app: &App, metodo: &'static str, caminho: String, corpo: Value, ok: &'static str, depois: fn(&App, Result<(), String>)) {
+    alterar_com(app, metodo, caminho, corpo, Duration::from_secs(60), move |app, r| match r {
+        Ok(_) => {
+            if !ok.is_empty() {
+                avisar(app, ok);
+            }
+            depois(app, Ok(()));
+        }
+        Err(e) => depois(app, Err(e)),
+    });
+}
+
+/// Como `alterar`, mas entrega a resposta inteira a quem chamou.
+fn alterar_com<F>(app: &App, metodo: &'static str, caminho: String, corpo: Value, espera: Duration, depois: F)
+where
+    F: FnOnce(&App, Result<Value, String>) + Send + 'static,
+{
     let fraca = app.as_weak();
     std::thread::spawn(move || {
-        let r = enviar(metodo, &caminho, corpo);
-        let _ = fraca.upgrade_in_event_loop(move |app| match r {
-            Ok(v) => {
-                if v.get("estado").is_some() {
+        let r = enviar_com(metodo, &caminho, corpo, espera);
+        let _ = fraca.upgrade_in_event_loop(move |app| {
+            if let Ok(v) = &r {
+                if v["estado"].is_object() {
                     let rotulo = v["estado"]["mes"]["rotulo"].as_str().map(str::to_string);
                     SESSAO.with(|s| s.borrow_mut().mes = rotulo);
                     aplicar(&app, v["estado"].clone());
                 }
-                if !ok.is_empty() {
-                    avisar(&app, ok);
-                }
-                depois(&app, Ok(()));
             }
-            Err(e) => depois(&app, Err(e)),
+            depois(&app, r);
         });
     });
+}
+
+/// Categorias do estado atual, na ordem do servidor: (id, nome).
+fn categorias() -> Vec<(String, String)> {
+    SESSAO.with(|ss| {
+        ss.borrow()
+            .estado
+            .as_ref()
+            .and_then(|v| v["categorias"].as_array())
+            .map(|a| a.iter().map(|c| (s(&c["id"]).to_string(), s(&c["nome"]).to_string())).collect())
+            .unwrap_or_default()
+    })
+}
+
+fn mes_aberto() -> Option<String> {
+    SESSAO.with(|s| s.borrow().mes.clone())
 }
 
 fn aplicar(app: &App, v: Value) {
@@ -556,6 +660,7 @@ fn aplicar(app: &App, v: Value) {
     app.set_assinaturas_total(rs(soma).into());
 
     let proximo = s(&mes["proximo_rotulo"]).to_string();
+    investir::preencher(app, &v);
     SESSAO.with(|ss| {
         let mut ss = ss.borrow_mut();
         ss.mes = Some(rotulo);
@@ -586,8 +691,9 @@ fn mostrar_lancamentos(app: &App) {
                     nome_filtro = s(&l["categoria_nome"]).to_string();
                 }
                 Linha {
+                    id: i(&l["id"]) as i32,
                     data: dia_mes(s(&l["data"])).into(),
-                    nome: s(&l["nome"]).into(),
+                    nome: nome_limpo(&l["nome"]).into(),
                     categoria: l["categoria_nome"].as_str().unwrap_or("sem categoria").into(),
                     meio: if s(&l["meio"]) == "cartao" { "cartão" } else { "conta" }.into(),
                     valor: rs(i(&l["valor_cents"])).into(),
@@ -657,6 +763,20 @@ mod captura {
             }
         }
         app.set_aba(aba);
+        if aba == 4 {
+            let v = enviar_com("GET", "/api/relatorio", Value::Null, Duration::from_secs(60))?;
+            relatorio::preencher_de(&app, &v);
+        }
+        match valor("--caixa").as_deref() {
+            Some("edicao") => {
+                let id = SESSAO.with(|ss| ss.borrow().estado.as_ref().map(|v| i(&v["lancamentos"][0]["id"])));
+                caixas::editar(&app, id.unwrap_or(0));
+            }
+            Some("novomes") => caixas::novo_mes(&app),
+            Some(c) if c.starts_with("extrato:") => importar::captura_extrato(&app, &c[8..])?,
+            Some("prints") => importar::captura_prints(&app),
+            _ => {}
+        }
         app.show().map_err(|e| e.to_string())?;
         let mut buf = vec![slint::Rgb8Pixel::default(); (largura * altura) as usize];
         janela.draw_if_needed(|r| {
@@ -728,7 +848,28 @@ fn main() -> Result<(), slint::PlatformError> {
             gravar_tema(escuro);
         }
     });
-    app.on_abrir_web(abrir_painel_web);
+    app.on_importar({
+        let fraca = app.as_weak();
+        move |fonte| {
+            let app = fraca.unwrap();
+            match fonte.as_str() {
+                "prints" => importar::prints(&app),
+                "extrato" => importar::extrato(&app),
+                _ => importar::bancos(&app),
+            }
+        }
+    });
+    app.on_editar_lancamento({
+        let fraca = app.as_weak();
+        move |id| caixas::editar(&fraca.unwrap(), id as i64)
+    });
+    app.on_abrir_relatorio({
+        let fraca = app.as_weak();
+        move || relatorio::abrir(&fraca.unwrap())
+    });
+    importar::ligar(&app);
+    investir::ligar(&app);
+    caixas::ligar(&app);
     app.on_redesenhar({
         let fraca = app.as_weak();
         move |largura| {
@@ -766,25 +907,7 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     app.on_novo_mes({
         let fraca = app.as_weak();
-        move || {
-            let app = fraca.unwrap();
-            // Criar mês grava dados: pede um segundo clique em até 4 s.
-            let (confirmado, proximo) = SESSAO.with(|s| {
-                let mut s = s.borrow_mut();
-                let ok = s.novo_mes_pedido.is_some_and(|t| t.elapsed() < Duration::from_secs(4));
-                s.novo_mes_pedido = if ok { None } else { Some(Instant::now()) };
-                (ok, s.proximo_rotulo.clone())
-            });
-            if !confirmado {
-                avisar(&app, &format!("Clique de novo em Novo mês para criar {proximo}."));
-                return;
-            }
-            alterar(&app, "POST", "/api/mes".into(), json!({ "rotulo": proximo }), "Mês criado.", |app, r| {
-                if let Err(e) = r {
-                    avisar(app, &e);
-                }
-            });
-        }
+        move || caixas::novo_mes(&fraca.unwrap())
     });
     app.on_apagar_mes({
         let fraca = app.as_weak();

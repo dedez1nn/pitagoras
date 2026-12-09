@@ -1,0 +1,301 @@
+// Importar: a mesma caixa revisa prints (OCR), um extrato (.csv/.pdf) ou a
+// sincronização com os bancos. Quem lê, categoriza e grava é o servidor; aqui
+// a pessoa só marca o que entra e escolhe categorias.
+
+import { Tema, Icones, Familias, Campo, Seletor, Marcador, BotaoPrimario, BotaoContorno, BotaoTexto, Caixa, Nota, Sobrescrito, Centro } from "comum.slint";
+
+export struct ItemRev {
+    // posição na lista do Rust (a tela pode estar filtrada)
+    i: int,
+    sel: bool,
+    data: string,
+    nome: string,
+    valor: string,
+    cat: int,
+    // linha de detalhes: tipo, IOF, "sugerida", "já lançado?"
+    detalhe: string,
+    alerta: bool,
+    // reincidência ainda sem resposta: "“Padaria” encontrado 4x em Lazer."
+    pergunta: string,
+    entrada: bool,
+    // data deduzida do print anterior
+    inferida: bool,
+    sem-data: bool,
+}
+
+export struct Conflito { data: string, nome: string, existente: string, valor: string }
+
+export global Importacao {
+    in-out property <bool> aberta;
+    // "prints" | "extrato" | "pluggy"
+    in property <string> fonte;
+    in property <string> titulo;
+    in property <string> status;
+    in property <string> erro;
+    in property <bool> lendo;
+    in property <bool> enviando;
+    in property <[ItemRev]> itens;
+    in property <[string]> categorias;
+    in property <string> resumo;
+    in property <string> botao: "Lançar";
+    in property <bool> pode-enviar;
+    in property <bool> tem-pergunta;
+    in property <bool> so-gastos: true;
+    in property <string> vazio;
+
+    in-out property <bool> conflito-aberto;
+    in property <string> conflito-texto;
+    in property <[Conflito]> conflitos;
+
+    callback marcar(int);
+    callback categoria(int, int);
+    callback historico(int, bool);
+    callback sim-todos();
+    callback cat-todos(int);
+    callback editar(int, string, string);
+    callback confirmar();
+    callback fechar();
+    callback alternar-gastos();
+    callback resolver(string);
+}
+
+export component Revisao inherits Caixa {
+    titulo: Importacao.titulo;
+    largura: 1040px;
+    cheia: true;
+    fechar => { Importacao.fechar(); }
+
+    if Importacao.status != "": Nota {
+        text: Importacao.status;
+        wrap: word-wrap;
+    }
+    if Importacao.erro != "": Text {
+        text: Importacao.erro;
+        font-size: 14px;
+        color: Tema.estouro;
+        wrap: word-wrap;
+    }
+
+    // ------------------------------------------------------- ações em lote
+    if !Importacao.lendo && Importacao.itens.length > 0: HorizontalLayout {
+        spacing: 10px;
+        if Importacao.fonte == "prints": Centro {
+            HorizontalLayout {
+                spacing: 8px;
+                Centro {
+                    Marcador {
+                        marcado: Importacao.so-gastos;
+                        rotulo: "Só gastos";
+                        alternado => { Importacao.alternar-gastos(); }
+                    }
+                }
+                Nota { text: "só gastos (esconde entradas e aplicações)"; }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if Importacao.tem-pergunta: Centro {
+            BotaoContorno {
+                texto: "Sim para todas as encontradas";
+                clicado => { Importacao.sim-todos(); }
+            }
+        }
+        Centro {
+            Seletor {
+                width: 260px;
+                opcoes: Importacao.categorias;
+                vazio: Importacao.fonte == "prints" ? "categoria para todas…" : "categoria para as sem categoria…";
+                escolhido(k) => { Importacao.cat-todos(k); }
+            }
+        }
+    }
+
+    // --------------------------------------------------------- cabeçalho
+    HorizontalLayout {
+        spacing: 14px;
+        padding-top: 6px;
+        Rectangle { width: 20px; }
+        Sobrescrito { text: "DATA"; width: Importacao.fonte == "prints" ? 112px : 52px; }
+        Sobrescrito { text: "NOME"; horizontal-stretch: 1; }
+        Sobrescrito { text: "VALOR"; width: Importacao.fonte == "prints" ? 112px : 104px; horizontal-alignment: right; }
+        Sobrescrito { text: "CATEGORIA"; width: 190px; }
+    }
+    Rectangle { height: 1px; background: Tema.linha; }
+
+    // ------------------------------------------------------------- linhas
+    lista := Flickable {
+        vertical-stretch: 1;
+        min-height: 120px;
+        content-height: linhas.preferred-height;
+        linhas := VerticalLayout {
+            width: lista.width;
+            alignment: start;
+            if Importacao.lendo: Text {
+                text: "lendo…";
+                color: Tema.suave;
+                horizontal-alignment: center;
+            }
+            if !Importacao.lendo && Importacao.itens.length == 0: VerticalLayout {
+                padding-top: 24px;
+                Text {
+                    text: Importacao.vazio;
+                    color: Tema.suave;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            for r in Importacao.itens: VerticalLayout {
+                opacity: r.sel ? 1 : 0.5;
+                HorizontalLayout {
+                    spacing: 14px;
+                    padding-top: 9px;
+                    padding-bottom: 9px;
+                    Centro {
+                        alignment: start;
+                        padding-top: 8px;
+                        Marcador {
+                            marcado: r.sel;
+                            rotulo: "Lançar " + r.nome;
+                            alternado => { Importacao.marcar(r.i); }
+                        }
+                    }
+                    if Importacao.fonte == "prints": Campo {
+                        width: 112px;
+                        height: 36px;
+                        texto: r.data;
+                        dica: "dd/mm/aaaa";
+                        tamanho-fonte: 14px;
+                        alerta: r.sel && r.sem-data;
+                        editado(t) => { Importacao.editar(r.i, "data", t); }
+                    }
+                    if Importacao.fonte != "prints": Text {
+                        width: 52px;
+                        height: 36px;
+                        text: r.data;
+                        color: Tema.suave;
+                        vertical-alignment: center;
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 4px;
+                        if Importacao.fonte == "prints": Campo {
+                            height: 36px;
+                            texto: r.nome;
+                            tamanho-fonte: 14px;
+                            editado(t) => { Importacao.editar(r.i, "nome", t); }
+                        }
+                        if Importacao.fonte != "prints": Text {
+                            min-height: 36px;
+                            text: r.nome;
+                            color: Tema.texto;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        if r.detalhe != "": Text {
+                            text: r.detalhe;
+                            font-size: 12px;
+                            color: r.alerta ? Tema.estouro : Tema.obs;
+                            wrap: word-wrap;
+                        }
+                        if r.pergunta != "": HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: r.pergunta;
+                                font-size: 13px;
+                                color: Tema.obs;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                            }
+                            Centro { BotaoContorno { texto: "Sim"; altura: 28px; clicado => { Importacao.historico(r.i, true); } } }
+                            Centro { BotaoContorno { texto: "Não"; altura: 28px; clicado => { Importacao.historico(r.i, false); } } }
+                        }
+                    }
+                    if Importacao.fonte == "prints": Campo {
+                        width: 112px;
+                        height: 36px;
+                        texto: r.valor;
+                        a-direita: true;
+                        tamanho-fonte: 14px;
+                        editado(t) => { Importacao.editar(r.i, "valor", t); }
+                    }
+                    if Importacao.fonte != "prints": Text {
+                        width: 104px;
+                        height: 36px;
+                        text: r.valor;
+                        color: r.entrada ? Tema.ok : Tema.texto;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+                    VerticalLayout {
+                        alignment: start;
+                        Seletor {
+                            width: 190px;
+                            opcoes: Importacao.categorias;
+                            atual: r.cat;
+                            vazio: "categoria…";
+                            pendente: r.sel && r.cat < 0;
+                            escolhido(k) => { Importacao.categoria(r.i, k); }
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: Tema.linha-suave; }
+            }
+        }
+    }
+
+    // -------------------------------------------------------------- rodapé
+    Rectangle { height: 1px; background: Tema.linha; }
+    HorizontalLayout {
+        spacing: 10px;
+        Text {
+            text: Importacao.resumo;
+            color: Tema.suave;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        BotaoTexto { texto: "Cancelar"; cor: Tema.suave; clicado => { Importacao.fechar(); } }
+        BotaoPrimario {
+            texto: Importacao.enviando ? "Gravando…" : Importacao.botao;
+            habilitado: Importacao.pode-enviar && !Importacao.enviando && !Importacao.lendo;
+            clicado => { Importacao.confirmar(); }
+        }
+    }
+}
+
+/// Prints com a mesma data e valor de um lançamento que já existe: o servidor
+/// não gravou nada e espera a decisão, que vale para todas as linhas.
+export component CaixaConflito inherits Caixa {
+    titulo: "Já lançado?";
+    largura: 620px;
+    fechar => { Importacao.resolver(""); }
+
+    Text {
+        text: Importacao.conflito-texto;
+        color: Tema.texto;
+        wrap: word-wrap;
+    }
+    for c in Importacao.conflitos: VerticalLayout {
+        HorizontalLayout {
+            spacing: 14px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            Text { text: c.data; width: 52px; color: Tema.suave; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text { text: c.nome; color: Tema.texto; overflow: elide; }
+                Text { text: "já existe como: " + c.existente; font-size: 12px; color: Tema.obs; overflow: elide; }
+            }
+            Text { text: c.valor; color: Tema.texto; horizontal-alignment: right; }
+        }
+        Rectangle { height: 1px; background: Tema.linha-suave; }
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        padding-top: 6px;
+        BotaoTexto { texto: "Cancelar"; cor: Tema.suave; clicado => { Importacao.resolver(""); } }
+        BotaoContorno { texto: "Lançar mesmo assim"; altura: 40px; clicado => { Importacao.resolver("duplicar"); } }
+        BotaoPrimario { texto: "Substituir"; clicado => { Importacao.resolver("substituir"); } }
+    }
+}

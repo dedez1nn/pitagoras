@@ -2,7 +2,13 @@
 // em claro e escuro. Os números chegam prontos do Rust (src/main.rs), que só
 // lê o servidor local: nenhuma regra de domínio mora aqui.
 
-import { Familias } from "fontes.slint";
+import { Tema, Icones, Familias, Icone, Centro, BotaoIcone, BotaoTexto, Sobrescrito, TituloSecao, Nota, Divisor } from "comum.slint";
+import { Importacao, Revisao, CaixaConflito } from "importar.slint";
+import { Investimento, AbaInvestir } from "investir.slint";
+import { Relatorio, AbaRelatorio } from "relatorio.slint";
+import { Edicao, NovoMes, CaixaEdicao, CaixaNovoMes } from "caixas.slint";
+
+export { Tema, Importacao, Investimento, Relatorio, Edicao, NovoMes }
 
 export struct Kpi { rotulo: string, valor: string, detalhe: string }
 export struct Aba { rotulo: string, cont: string, alerta: bool }
@@ -11,143 +17,8 @@ export struct Categoria {
     id: string, nome: string, valores: string, pct: string, estado: string,
     largura: float, proj-largura: float, proj: string, tem-proj: bool, proj-crit: bool, passa: bool,
 }
-export struct Linha { data: string, nome: string, categoria: string, meio: string, valor: string }
+export struct Linha { id: int, data: string, nome: string, categoria: string, meio: string, valor: string }
 export struct Assinatura { nome: string, valor: string, iof: string }
-
-export global Tema {
-    in-out property <bool> escuro: false;
-    out property <color> fundo: escuro ? #2E332C : #F1EBDD;
-    out property <color> cartao: escuro ? #353B33 : #F6F1E6;
-    out property <color> texto: escuro ? #F1EBDD : #343A32;
-    out property <color> suave: escuro ? #B9B4A6 : #5E625A;
-    out property <color> linha: escuro ? #474E44 : #DED3BE;
-    out property <color> linha-suave: escuro ? #F1EBDD12 : #343A3212;
-    out property <color> primaria: escuro ? #F1EBDD : #343A32;
-    out property <color> sobre-prim: escuro ? #343A32 : #F1EBDD;
-    out property <color> ok: escuro ? #A3B092 : #66745A;
-    out property <color> limite: #C1A36B;
-    out property <color> estouro: escuro ? #D9967B : #A65F45;
-    out property <color> destaque: #C1A36B;
-    // Observações (projeção, fora do gasto): bronze, para não se confundirem
-    // com os números nem com os estados.
-    out property <color> obs: escuro ? #D4BA86 : #7A6034;
-    out property <color> obs-trilha: escuro ? #D4BA8666 : #C1A36B9E;
-    out property <color> obs-estouro: escuro ? #D9967B73 : #A65F456B;
-    out property <color> alerta-bg: escuro ? #D9967B2E : #A65F4529;
-
-    public pure function cor-estado(e: string) -> color {
-        return e == "crit" ? estouro : e == "warn" ? limite : ok;
-    }
-}
-
-global Icones {
-    out property <string> esquerda: "M15 18L9 12L15 6";
-    out property <string> direita: "M9 18L15 12L9 6";
-    out property <string> mais: "M5 12H19M12 5V19";
-    out property <string> atualizar: "M21 12a9 9 0 1 1-2.64-6.36L21 8M21 3v5h-5";
-    out property <string> lua: "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z";
-    out property <string> sol: "M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4";
-    out property <string> camera: "M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3zM15 13a3 3 0 1 1-6 0a3 3 0 1 1 6 0z";
-    out property <string> baixar: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3";
-    out property <string> banco: "M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 2l8 5H4z";
-    out property <string> lixo: "M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2";
-    out property <string> externo: "M15 3h6v6M10 14L21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6";
-    out property <string> fechar: "M18 6L6 18M6 6l12 12";
-}
-
-component Icone inherits Path {
-    in property <color> cor: Tema.texto;
-    in property <length> tamanho: 16px;
-    width: tamanho;
-    height: tamanho;
-    viewbox-width: 24;
-    viewbox-height: 24;
-    stroke: cor;
-    stroke-width: 1.6px;
-    fill: transparent;
-}
-
-component Centro inherits VerticalLayout {
-    alignment: center;
-    horizontal-stretch: 0;
-}
-
-component BotaoIcone inherits Rectangle {
-    in property <string> icone;
-    in property <string> dica;
-    in property <bool> habilitado: true;
-    callback clicado();
-    width: 40px;
-    height: 40px;
-    border-radius: 2px;
-    background: ta.has-hover && habilitado ? Tema.linha-suave : transparent;
-    accessible-role: button;
-    accessible-label: dica;
-    Icone {
-        commands: root.icone;
-        cor: root.habilitado ? Tema.suave : Tema.linha;
-    }
-    ta := TouchArea {
-        mouse-cursor: root.habilitado ? pointer : default;
-        clicked => { if (root.habilitado) { root.clicado(); } }
-    }
-}
-
-component BotaoTexto inherits Rectangle {
-    in property <string> texto;
-    in property <string> icone;
-    in property <color> cor: Tema.texto;
-    in property <length> tamanho-fonte: 15px;
-    callback clicado();
-    height: 40px;
-    border-radius: 2px;
-    background: ta.has-hover ? Tema.linha-suave : transparent;
-    accessible-role: button;
-    accessible-label: texto;
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 8px;
-        if root.icone != "": Centro {
-            Icone { commands: root.icone; cor: root.cor; }
-        }
-        Text {
-            text: root.texto;
-            color: root.cor;
-            font-size: root.tamanho-fonte;
-            vertical-alignment: center;
-        }
-    }
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicado(); }
-    }
-}
-
-component Sobrescrito inherits Text {
-    font-size: 11px;
-    font-weight: 500;
-    letter-spacing: 2px;
-    color: Tema.suave;
-}
-
-component TituloSecao inherits Text {
-    font-family: Familias.titulo;
-    font-size: 26px;
-    letter-spacing: 0.6px;
-    color: Tema.texto;
-}
-
-component Nota inherits Text {
-    font-size: 13px;
-    color: Tema.suave;
-    vertical-alignment: center;
-}
-
-component Divisor inherits Rectangle {
-    height: 1px;
-    background: Tema.linha;
-}
 
 export component App inherits Window {
     title: "Pitágoras";
@@ -216,7 +87,10 @@ export component App inherits Window {
     callback proximo();
     callback atualizar();
     callback novo-mes();
-    callback abrir-web();
+    // "prints" | "extrato" | "pluggy"
+    callback importar(string);
+    callback editar-lancamento(int);
+    callback abrir-relatorio();
     callback lancar(string);
     callback apagar-mes();
     callback alternar-tema();
@@ -234,26 +108,36 @@ export component App inherits Window {
         teclado.focus();
     }
 
+    // alguma caixa por cima da tela: atalhos de navegação ficam desligados
+    property <bool> compacto: root.width < 1040px;
+    property <bool> caixa-aberta: root.lancar-aberto || Importacao.aberta || Importacao.conflito-aberto
+        || Edicao.aberta || NovoMes.aberta;
+
+    public function devolver-foco() { teclado.focus(); }
+
     teclado := FocusScope {
         init => { self.focus(); }
         key-pressed(e) => {
-            if (!root.lancar-aberto && (e.text == "a" || e.text == "A") && !e.modifiers.control && !e.modifiers.alt) {
+            if (!root.caixa-aberta && (e.text == "a" || e.text == "A") && !e.modifiers.control && !e.modifiers.alt) {
                 root.abrir-lancar();
                 return accept;
             }
-            if (root.lancar-aberto && e.text == Key.Escape) {
-                root.fechar-lancar();
-                return accept;
+            if (e.text == Key.Escape) {
+                if (Importacao.conflito-aberto) { Importacao.resolver(""); return accept; }
+                if (root.lancar-aberto) { root.fechar-lancar(); return accept; }
+                if (Importacao.aberta) { Importacao.fechar(); return accept; }
+                if (Edicao.aberta) { Edicao.fechar(); return accept; }
+                if (NovoMes.aberta) { NovoMes.fechar(); return accept; }
             }
             if (e.text == Key.F5) {
                 root.atualizar();
                 return accept;
             }
-            if (!root.lancar-aberto && e.text == Key.LeftArrow && e.modifiers.alt) {
+            if (!root.caixa-aberta && e.text == Key.LeftArrow && e.modifiers.alt) {
                 root.anterior();
                 return accept;
             }
-            if (!root.lancar-aberto && e.text == Key.RightArrow && e.modifiers.alt) {
+            if (!root.caixa-aberta && e.text == Key.RightArrow && e.modifiers.alt) {
                 root.proximo();
                 return accept;
             }
@@ -339,7 +223,7 @@ export component App inherits Window {
                                 image-fit: contain;
                             }
                         }
-                        Text {
+                        if !root.compacto: Text {
                             text: "Pitágoras";
                             font-family: Familias.titulo;
                             font-size: 24px;
@@ -457,6 +341,7 @@ export component App inherits Window {
                             clicked => {
                                 root.aba = i;
                                 if (i == 1) { root.filtrar(""); }
+                                if (i == 4) { root.abrir-relatorio(); }
                             }
                         }
                     }
@@ -464,14 +349,15 @@ export component App inherits Window {
                     HorizontalLayout {
                         spacing: 2px;
                         padding-bottom: 4px;
-                        Sobrescrito {
+                        if !root.compacto: Sobrescrito {
                             text: "IMPORTAR";
                             vertical-alignment: center;
                         }
-                        Rectangle { width: 6px; }
-                        Centro { BotaoTexto { texto: "Prints"; icone: Icones.camera; clicado => { root.abrir-web(); } } }
-                        Centro { BotaoTexto { texto: "Extrato"; icone: Icones.baixar; clicado => { root.abrir-web(); } } }
-                        Centro { BotaoTexto { texto: "Bancos"; icone: Icones.banco; clicado => { root.abrir-web(); } } }
+                        if !root.compacto: Rectangle { width: 6px; }
+                        // janela estreita: só os ícones, para as abas caberem
+                        Centro { BotaoTexto { texto: root.compacto ? "" : "Prints"; dica: "Importar prints"; icone: Icones.camera; clicado => { root.importar("prints"); } } }
+                        Centro { BotaoTexto { texto: root.compacto ? "" : "Extrato"; dica: "Importar extrato"; icone: Icones.baixar; clicado => { root.importar("extrato"); } } }
+                        Centro { BotaoTexto { texto: root.compacto ? "" : "Bancos"; dica: "Sincronizar com os bancos"; icone: Icones.banco; clicado => { root.importar("pluggy"); } } }
                     }
                 }
                 Divisor { }
@@ -928,6 +814,7 @@ export component App inherits Window {
                     HorizontalLayout {
                         spacing: 12px;
                         TituloSecao { text: "Lançamentos do mês"; }
+                        Centro { Nota { text: "clique numa linha para editar"; font-size: 13px; } }
                         if root.filtro != "": Centro {
                             Rectangle {
                                 height: 28px;
@@ -959,7 +846,15 @@ export component App inherits Window {
                         Sobrescrito { text: "VALOR"; width: 120px; horizontal-alignment: right; }
                     }
                     Divisor { }
-                    for l in root.lancamentos: VerticalLayout {
+                    for l in root.lancamentos: Rectangle {
+                        background: linha-ta.has-hover ? Tema.linha-suave : transparent;
+                        accessible-role: button;
+                        accessible-label: "Editar " + l.nome;
+                        linha-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.editar-lancamento(l.id); }
+                        }
+                        VerticalLayout {
                         HorizontalLayout {
                             spacing: 16px;
                             padding-top: 12px;
@@ -971,6 +866,7 @@ export component App inherits Window {
                             Text { text: l.valor; width: 120px; horizontal-alignment: right; color: Tema.texto; }
                         }
                         Rectangle { height: 1px; background: Tema.linha-suave; }
+                        }
                     }
                     if root.lancamentos.length == 0: Text {
                         text: "Nenhum lançamento aqui.";
@@ -1004,29 +900,19 @@ export component App inherits Window {
                     }
                 }
 
-                // ================================ abas ainda só no painel web
-                if root.situacao == "ok" && root.aba >= 3: VerticalLayout {
-                    padding-top: 96px;
-                    spacing: 12px;
-                    Text {
-                        text: root.aba == 3 ? "Investir" : "Relatório";
-                        font-family: Familias.titulo;
-                        font-size: 26px;
-                        color: Tema.texto;
-                        horizontal-alignment: center;
-                    }
-                    Text {
-                        text: "Esta aba ainda não foi trazida para o cliente. Ela continua no painel web.";
-                        color: Tema.suave;
-                        horizontal-alignment: center;
-                    }
-                    HorizontalLayout {
-                        alignment: center;
-                        BotaoTexto { texto: "Abrir no painel web"; icone: Icones.externo; clicado => { root.abrir-web(); } }
-                    }
-                }
+                // ============================================== aba Investir
+                if root.situacao == "ok" && root.aba == 3: AbaInvestir { }
+
+                // ============================================= aba Relatório
+                if root.situacao == "ok" && root.aba == 4: AbaRelatorio { }
             }
         }
+
+        // ------------------------------------------------------------ caixas
+        if Importacao.aberta: Revisao { }
+        if Importacao.conflito-aberto: CaixaConflito { }
+        if Edicao.aberta: CaixaEdicao { }
+        if NovoMes.aberta: CaixaNovoMes { }
 
         // ------------------------------------------------------------ aviso
         if root.aviso != "": Rectangle {

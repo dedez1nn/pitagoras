@@ -1,0 +1,127 @@
+// Caixas pequenas: editar ou apagar um lançamento, e criar um mês.
+
+import { Tema, Campo, Seletor, BotaoPrimario, BotaoTexto, Caixa, Nota, Sobrescrito } from "comum.slint";
+
+export global Edicao {
+    in-out property <bool> aberta;
+    in-out property <string> data;
+    in-out property <string> nome;
+    in-out property <string> valor;
+    in-out property <int> cat: -1;
+    in property <[string]> categorias;
+    in property <string> detalhe;
+    in property <string> erro;
+    in property <bool> ocupado;
+    in-out property <bool> confirmando-apagar;
+    callback salvar();
+    callback apagar();
+    callback fechar();
+}
+
+export global NovoMes {
+    in-out property <bool> aberta;
+    in-out property <string> rotulo;
+    in-out property <string> recebimento;
+    in property <string> erro;
+    in property <bool> ocupado;
+    callback criar();
+    callback fechar();
+}
+
+export component CaixaEdicao inherits Caixa {
+    titulo: "Editar lançamento";
+    largura: 620px;
+    fechar => { Edicao.fechar(); }
+    init => { nome.focar(); }
+
+    if Edicao.detalhe != "": Nota { text: Edicao.detalhe; wrap: word-wrap; }
+    HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            spacing: 6px;
+            width: 150px;
+            Sobrescrito { text: "DATA"; }
+            Campo { texto <=> Edicao.data; dica: "dd/mm/aaaa"; aceito => { Edicao.salvar(); } }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            horizontal-stretch: 1;
+            Sobrescrito { text: "VALOR"; }
+            Campo { texto <=> Edicao.valor; dica: "18,50"; a-direita: true; aceito => { Edicao.salvar(); } }
+        }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        Sobrescrito { text: "NOME"; }
+        nome := Campo { texto <=> Edicao.nome; aceito => { Edicao.salvar(); } }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        Sobrescrito { text: "CATEGORIA"; }
+        Seletor {
+            height: 40px;
+            opcoes: Edicao.categorias;
+            atual: Edicao.cat;
+            vazio: "sem categoria";
+            escolhido(k) => { Edicao.cat = k; }
+        }
+    }
+    if Edicao.erro != "": Text { text: Edicao.erro; font-size: 14px; color: Tema.estouro; wrap: word-wrap; }
+    HorizontalLayout {
+        spacing: 8px;
+        padding-top: 6px;
+        BotaoTexto {
+            texto: Edicao.confirmando-apagar ? "Confirmar: apagar" : "Apagar";
+            cor: Tema.estouro;
+            clicado => {
+                if (Edicao.confirmando-apagar) { Edicao.apagar(); } else { Edicao.confirmando-apagar = true; }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        BotaoTexto { texto: "Cancelar"; cor: Tema.suave; clicado => { Edicao.fechar(); } }
+        BotaoPrimario {
+            texto: Edicao.ocupado ? "Salvando…" : "Salvar";
+            habilitado: !Edicao.ocupado;
+            clicado => { Edicao.salvar(); }
+        }
+    }
+}
+
+export component CaixaNovoMes inherits Caixa {
+    titulo: "Novo mês";
+    largura: 520px;
+    fechar => { NovoMes.fechar(); }
+    init => { rotulo.focar(); }
+
+    Nota {
+        text: "Assinaturas e parcelas entram sozinhas. Sem recebimento, vale o do último mês.";
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            spacing: 6px;
+            width: 140px;
+            Sobrescrito { text: "RÓTULO"; }
+            rotulo := Campo { texto <=> NovoMes.rotulo; dica: "Jan-27"; aceito => { NovoMes.criar(); } }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            horizontal-stretch: 1;
+            Sobrescrito { text: "RECEBIMENTO"; }
+            Campo { texto <=> NovoMes.recebimento; dica: "opcional · 3500,00"; a-direita: true; aceito => { NovoMes.criar(); } }
+        }
+    }
+    if NovoMes.erro != "": Text { text: NovoMes.erro; font-size: 14px; color: Tema.estouro; wrap: word-wrap; }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        padding-top: 6px;
+        BotaoTexto { texto: "Cancelar"; cor: Tema.suave; clicado => { NovoMes.fechar(); } }
+        BotaoPrimario {
+            texto: NovoMes.ocupado ? "Criando…" : "Criar mês";
+            habilitado: !NovoMes.ocupado;
+            clicado => { NovoMes.criar(); }
+        }
+    }
+}
