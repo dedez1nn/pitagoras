@@ -316,7 +316,8 @@ papel de parede continuam no painel web, que o cliente abre quando preciso.
 `gastos-painel.sh` abre o cliente quando ele está instalado (`GASTOS_WEB=1`
 força o navegador). A janela usa o app_id `gastos-painel`, então as regras de
 janela da integração Hyprland valem para os dois. As fontes do design
-(Marcellus, Gilda Display, Jost) entram no binário só se estiverem em
-`cliente/fontes/`; sem elas o cliente usa Droid Serif e Adwaita Sans.
+(Marcellus, Gilda Display, Jost, licença OFL) ficam versionadas em
+`cliente/fontes/` e entram embutidas no binário; sem elas o cliente cairia
+para Droid Serif e Adwaita Sans.
 `pitagoras-cliente --captura saida.ppm` desenha a tela sem abrir janela, para
 conferir o visual.
