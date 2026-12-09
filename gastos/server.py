@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import base64
 import json
+import os
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -516,6 +518,28 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
 
+def _cliente_nativo() -> str | None:
+    """O cliente em Rust (cliente/), se `scripts/instalar.sh` o instalou."""
+    local = Path.home() / ".local" / "bin" / "pitagoras-cliente"
+    if local.is_file() and os.access(local, os.X_OK):
+        return str(local)
+    return shutil.which("pitagoras-cliente")
+
+
+def _abrir_janela(url: str, porta: int) -> None:
+    """Abre o cliente nativo apontado para este servidor; sem ele, o navegador."""
+    cliente = _cliente_nativo()
+    if cliente:
+        try:
+            subprocess.Popen([cliente], env={**os.environ, "GASTOS_PORTA": str(porta)},
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+            return
+        except OSError:
+            pass
+    webbrowser.open(url)
+
+
 def servir(porta: int = PORTA_PAINEL, host: str = "127.0.0.1", abrir: bool = True,
            banco: Path | None = None) -> None:
     # Cada requisição abre a própria sessão pelo caminho padrão do banco;
@@ -527,7 +551,7 @@ def servir(porta: int = PORTA_PAINEL, host: str = "127.0.0.1", abrir: bool = Tru
     url = f"http://{host}:{porta}"
     print(f"painel em {url}  (ctrl-c para parar)")
     if abrir:
-        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+        threading.Timer(0.4, lambda: _abrir_janela(url, porta)).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

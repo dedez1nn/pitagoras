@@ -23,7 +23,7 @@ está em [instalar.ps1](../scripts/instalar.ps1) (ainda não testado).
 |---|---|
 | `~/.config/waybar/gastos-waybar.sh` | módulo da barra |
 | `~/.config/waybar/gastos-add.sh` | lançamento rápido via rofi |
-| `~/.config/waybar/gastos-painel.sh` | sobe o servidor e abre o painel (cópia do mesmo script que o núcleo usa) |
+| `~/.config/waybar/gastos-painel.sh` | sobe o servidor e abre o cliente nativo (cópia do mesmo script que o núcleo usa) |
 | `~/.config/waybar/gastos-olho.sh` | botão que oculta/mostra o saldo na barra |
 | `~/.config/waybar/gastos-olho.png` | ícone desse botão (glifo de olho, não o do Pitágoras) |
 
@@ -135,8 +135,8 @@ abre, antes de a página definir o `<title>`. Só relevante se você usar
 punha o lançamento rápido no clique esquerdo e o painel no direito — mas o
 lançamento já tinha atalho de teclado, e clicar num ícone de dashboard deve
 abrir o dashboard. Hoje o esquerdo abre o painel. O `gastos-painel.sh` também
-notifica quando o servidor não sobe ou o navegador falha, em vez de morrer
-calado.
+notifica quando o servidor não sobe ou o cliente não está instalado, em vez de
+morrer calado.
 
 **`Super+G` e `Super+Shift+G` já estavam ocupados** no tema (toggle group e
 game mode). O atalho instalado é `Super+X`; para escolher outro,

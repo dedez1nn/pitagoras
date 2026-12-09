@@ -227,7 +227,7 @@ def registrar(sub) -> None:
     o.add_argument("--toggle", action="store_true")
     o.set_defaults(func=cmd_oculto)
 
-    pa = sub.add_parser("painel", help="abre o painel web")
+    pa = sub.add_parser("painel", help="sobe o servidor local e abre o painel (cliente nativo; sem ele, o navegador)")
     pa.add_argument("--porta", type=int, default=PORTA_PAINEL)
     pa.add_argument("--sem-navegador", action="store_true")
     pa.set_defaults(func=cmd_painel)

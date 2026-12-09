@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Abre o painel: sobe o servidor local se ainda não estiver de pé e abre uma
-# janela dedicada do navegador (sem abas, sem barra de endereço).
+# Abre o painel: sobe o servidor local se ainda não estiver de pé e abre o
+# cliente nativo (cliente/, Rust + Slint). Navegador só com GASTOS_WEB=1.
 #
 # Genérico — não depende de Waybar nem de Hyprland. É o que o gastos.desktop
 # usa em qualquer ambiente Linux, e a integração opcional de Waybar reaproveita
@@ -36,40 +36,21 @@ if ! curl -sf -o /dev/null --max-time 1 "$URL"; then
     fi
 fi
 
-# Cliente nativo (cliente/, Rust + Slint): é a janela padrão quando está
-# instalado. Usa uma fração da memória de uma janela de navegador e fala com o
-# mesmo servidor que acabou de ser garantido acima. GASTOS_WEB=1 força o painel
-# no navegador, que ainda tem as abas que o cliente não trouxe (Investir,
-# Relatório, importações).
+# Painel web, só quando pedido: o servidor continua servindo a página em
+# $URL, mas o cliente nativo é a janela do dia a dia.
+if [ -n "${GASTOS_WEB:-}" ]; then
+    xdg-open "$URL" >/dev/null 2>&1 && exit 0
+    aviso "não consegui abrir $URL no navegador"
+    exit 1
+fi
+
+# Cliente nativo: uma fração da memória de uma janela de navegador, falando
+# com o mesmo servidor que acabou de ser garantido acima.
 CLIENTE="${GASTOS_CLIENTE:-$HOME/.local/bin/pitagoras-cliente}"
 [ -x "$CLIENTE" ] || CLIENTE="$(command -v pitagoras-cliente 2>/dev/null || true)"
-if [ -z "${GASTOS_WEB:-}" ] && [ -n "$CLIENTE" ] && [ -x "$CLIENTE" ]; then
-    GASTOS_PORTA="$PORTA" setsid "$CLIENTE" >/dev/null 2>&1 &
-    exit 0
+if [ -z "$CLIENTE" ] || [ ! -x "$CLIENTE" ]; then
+    aviso "cliente nativo não instalado: rode scripts/instalar.sh (precisa do Rust, cargo)"
+    exit 1
 fi
-
-# O --class é passado por educação, mas Chromium/Brave no Wayland ignoram ele
-# no modo --app e derivam o app_id do host da URL (brave-127.0.0.1__-Default).
-# Só importa pra quem usa a integração opcional de Hyprland: é essa classe
-# que a windowrule casa para deixar a janela flutuante — ver
-# integrations/waybar/instalar.sh. Fora desse caso, a linha abaixo não muda
-# nada visível.
-#
-# Tentei um --user-data-dir dedicado para forçar a classe: não força, e ainda
-# custa dezenas de segundos de onboarding num perfil novo. Sem isso o Brave
-# repassa para a instância já aberta e a janela sobe em poucos segundos.
-for nav in brave chromium google-chrome-stable microsoft-edge; do
-    if command -v "$nav" >/dev/null 2>&1; then
-        # Sem exec: se o navegador falhar, ainda dá para avisar em vez de
-        # morrer calado — um clique que não faz nada é o pior retorno possível.
-        "$nav" --app="$URL" --class=gastos-painel --name=gastos-painel && exit 0
-        aviso "$nav não conseguiu abrir o painel ($URL)"
-        exit 1
-    fi
-done
-
-if command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "$URL" && exit 0
-fi
-aviso "nenhum navegador encontrado para abrir $URL"
-exit 1
+GASTOS_PORTA="$PORTA" setsid "$CLIENTE" >/dev/null 2>&1 &
+exit 0

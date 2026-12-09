@@ -290,7 +290,7 @@ por cima do banco com o programa fechado; ver
 
 ---
 
-## 15. Cliente nativo em Rust + Slint, ao lado do painel web
+## 15. Cliente nativo em Rust + Slint no lugar do painel web
 
 **Contexto.** O painel abria como janela de navegador (`brave --app`, #5). Era
 o caminho mais curto quando o design vinha do CSS da barra, mas uma janela de
@@ -310,11 +310,14 @@ acelerado). Slint foi escolhido em vez de egui por desenhar layout declarativo
 com fontes próprias, que é o que uma tela tipográfica pede, e em vez de Tauri
 porque Tauri ainda é um navegador embutido.
 
-**Consequência.** Duas interfaces convivem por enquanto: o cliente tem Mês,
-Lançamentos, Assinaturas e lançar com `A`; Investir, Relatório, importações e
-papel de parede continuam no painel web, que o cliente abre quando preciso.
-`gastos-painel.sh` abre o cliente quando ele está instalado (`GASTOS_WEB=1`
-força o navegador). A janela usa o app_id `gastos-painel`, então as regras de
+**Consequência.** O cliente faz tudo o que o painel web fazia (abas, edição de
+lançamento, importar prints, extrato e bancos, Investir, Relatório, novo mês),
+e nada mais depende do navegador: `gastos-painel.sh` e `pitagoras painel` abrem
+o cliente, e o navegador só abre com `GASTOS_WEB=1`, ou por `pitagoras painel`
+se o cliente não estiver instalado. O papel de parede ficou de fora: era o
+fundo da página web, e a tela Ágora não tem fundo de imagem. Para escolher
+arquivos o cliente chama o `zenity` (o seletor do desktop) em vez de embutir
+um seletor próprio. A janela usa o app_id `gastos-painel`, então as regras de
 janela da integração Hyprland valem para os dois. As fontes do design
 (Marcellus, Gilda Display, Jost, licença OFL) ficam versionadas em
 `cliente/fontes/` e entram embutidas no binário; sem elas o cliente cairia
