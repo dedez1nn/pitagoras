@@ -40,6 +40,9 @@ FOLGA_DIAS = 3
 FOLGA_ASSINATURA = 35
 FOLGA_LONGA = 35
 FOLGA_CENTAVOS = 2
+# Pix para você mesmo abaixo disso é gasto (dinheiro mandado para outra conta
+# sua e gasto lá); a partir disso é transferência (pagar fatura, mover saldo).
+TRANSFERENCIA_MINIMA_CENTS = 10000
 
 _NAO_GASTO = re.compile(
     r"pagamento\s+(de\s+)?fatura|pagamento\s+recebido|aplica[cç][ãa]o|resgate|"
@@ -95,6 +98,12 @@ def _titular_na(descricao: str, titulares: set[str]) -> bool:
     return any(t and t[:16] in d for t in titulares)
 
 
+def transferencia_propria(descricao: str, valor_cents: int, titulares: set[str]) -> bool:
+    """Saída da conta para o próprio titular que não conta como gasto: só a
+    partir de TRANSFERENCIA_MINIMA_CENTS. Abaixo disso, é gasto."""
+    return abs(valor_cents) >= TRANSFERENCIA_MINIMA_CENTS and _titular_na(descricao, titulares)
+
+
 def _saidas_pluggy(leitura: Leitura, desde: str, ate: str) -> list[Item]:
     donos = titulares(leitura)
     out = []
@@ -107,7 +116,7 @@ def _saidas_pluggy(leitura: Leitura, desde: str, ate: str) -> list[Item]:
                 tipo = "iof"
             elif t.operacao == "PAGAMENTO_FATURA" or _NAO_GASTO.search(t.descricao):
                 tipo = "nao_gasto"
-            elif c.tipo == "conta" and _titular_na(t.descricao, donos):
+            elif c.tipo == "conta" and transferencia_propria(t.descricao, t.valor_cents, donos):
                 tipo = "transferencia"
             out.append(Item(t.data, t.descricao, -t.valor_cents, c.tipo, banco=c.banco, tipo=tipo, id=t.id))
     return sorted(out, key=lambda i: i.data)

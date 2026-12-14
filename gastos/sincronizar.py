@@ -15,8 +15,9 @@ fica gravado):
      de uma parcela depois que ela cai de verdade)
    - crédito contratado no cartão (limite convertido em saldo, renegociação):
      o dinheiro vai para a conta e o gasto aparece lá
-   - Pix ou transferência para o próprio titular (pagar a fatura de outro
-     banco, mover dinheiro entre contas suas)
+   - Pix ou transferência de R$ 100 ou mais para o próprio titular (pagar a
+     fatura de outro banco, mover dinheiro entre contas suas). Abaixo de
+     R$ 100 entra como gasto.
 
 3. O resto segue pelo mesmo caminho do extrato em arquivo (csv_import):
    conta corrente por `importar_conta` e cartão por `importar_cartao`, com as
@@ -411,7 +412,7 @@ def preparar(con, leitura: Leitura, desde: date, ate: date, cat: Categorizador |
                 if conta.tipo == "cartao" and t.operacao == "OPERACOES_CREDITO_CONTRATADAS_CARTAO":
                     descartar("crédito contratado no cartão", t, conta)
                     continue
-                if conta.tipo == "conta" and comparar._titular_na(t.descricao, donos):
+                if conta.tipo == "conta" and comparar.transferencia_propria(t.descricao, t.valor_cents, donos):
                     descartar("transferência para você mesmo", t, conta)
                     continue
             (plano.cartao if conta.tipo == "cartao" else plano.conta).append(_movimento(t, conta, cat))

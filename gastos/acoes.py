@@ -104,6 +104,12 @@ def lancar_linha(con: sqlite3.Connection, linha: str, mes_aberto: str | None = N
                 inicio, fim = db.intervalo_conta(con, alvo)
             quando = min(max(quando, inicio), fim)
 
+    # Gasto da categoria assinaturas também entra no cadastro de assinaturas:
+    # aparece na aba Assinaturas e é lançado sozinho nos próximos meses.
+    assinatura_id = None
+    if l.categoria_id == "assinaturas":
+        assinatura_id = db.upsert_assinatura(con, l.nome, l.valor_cents, l.iof_cents)
+
     lid = db.inserir_lancamento(con, quando, l.nome, l.categoria_id, l.valor_cents,
-                                l.iof_cents, meio=l.meio)
+                                l.iof_cents, meio=l.meio, assinatura_id=assinatura_id)
     return Lancado(lid, l, quando, db.mes_do_lancamento(con, lid))

@@ -530,7 +530,7 @@ fn aplicar(app: &App, v: Value) {
     let sem_cat = lancs.iter().filter(|l| l["categoria_id"].is_null()).count();
     if sem_cat > 0 {
         let plural = if sem_cat > 1 { "s" } else { "" };
-        obs.push(format!("{sem_cat} gasto{plural} sem categoria esperando decisão, em Importar, Bancos.").into());
+        obs.push(format!("{sem_cat} gasto{plural} sem categoria esperando decisão, em Sincronizar.").into());
     }
     app.set_observacoes(modelo(obs));
 

@@ -108,6 +108,14 @@ class Sincronizar(unittest.TestCase):
         self.con.commit()
         return res
 
+    def test_pix_pequeno_para_si_mesmo_e_gasto(self):
+        leit = _leitura()
+        leit.contas[0].transacoes.append(_t("c6", D(9), "Pix enviado - Fulano De Tal Exemplo", -99.99))
+        plano = sincronizar.preparar(self.con, leit, self.desde, self.ate)
+        fora = [i["valor_cents"] for i in plano.descartados["transferência para você mesmo"]]
+        self.assertEqual(fora, [30000])   # o de R$ 300 continua de fora
+        self.assertIn(-9999, [m.valor_cents for m in plano.conta])
+
     def test_separa_o_que_nao_e_gasto_e_lanca_o_resto(self):
         res = self._rodar()
         fora = {m: [i["descricao"] for i in v] for m, v in res.plano.descartados.items()}

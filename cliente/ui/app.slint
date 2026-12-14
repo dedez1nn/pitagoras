@@ -357,7 +357,7 @@ export component App inherits Window {
                         // janela estreita: só os ícones, para as abas caberem
                         Centro { BotaoTexto { texto: root.compacto ? "" : "Prints"; dica: "Importar prints"; icone: Icones.camera; clicado => { root.importar("prints"); } } }
                         Centro { BotaoTexto { texto: root.compacto ? "" : "Extrato"; dica: "Importar extrato"; icone: Icones.baixar; clicado => { root.importar("extrato"); } } }
-                        Centro { BotaoTexto { texto: root.compacto ? "" : "Bancos"; dica: "Sincronizar com os bancos"; icone: Icones.banco; clicado => { root.importar("pluggy"); } } }
+                        Centro { BotaoTexto { texto: root.compacto ? "" : "Sincronizar"; dica: "Sincronizar com os bancos"; icone: Icones.banco; clicado => { root.importar("pluggy"); } } }
                     }
                 }
                 Divisor { }
@@ -937,12 +937,13 @@ export component App inherits Window {
                 x: (parent.width - self.width) / 2;
                 y: parent.height * 0.18;
                 width: min(600px, parent.width - 64px);
+                height: lancar-layout.preferred-height;
                 border-radius: 4px;
                 background: Tema.fundo;
                 border-width: 1px;
                 border-color: Tema.linha;
                 TouchArea { }
-                VerticalLayout {
+                lancar-layout := VerticalLayout {
                     padding: 28px;
                     spacing: 12px;
                     Text {
