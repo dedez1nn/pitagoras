@@ -1,4 +1,19 @@
-# <img src="scripts/gastos-pitagoras.png" width="28" align="middle"> Pitágoras
+<p align="center"><img src="scripts/gastos-pitagoras.png" width="88" alt="Ícone do Pitágoras"></p>
+
+<h1 align="center">Pitágoras</h1>
+
+<p align="center">Gerenciador de gastos organizado por <b>mês de fatura</b>: CLI, painel web local e cliente nativo.</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.11%2B%20stdlib-3776AB?logo=python&logoColor=white">
+  <img src="https://img.shields.io/badge/SQLite-fonte%20de%20verdade-003B57?logo=sqlite&logoColor=white">
+  <img src="https://img.shields.io/badge/cliente-Rust%20%2B%20Slint-DEA584?logo=rust&logoColor=white">
+  <img src="https://img.shields.io/badge/Open%20Finance-Pluggy-6E40C9">
+  <img src="https://img.shields.io/badge/export-ODS-18A303?logo=libreoffice&logoColor=white">
+</p>
+
+![Cliente nativo: o mês de fatura com orçamento por categoria](docs/img/cliente.png)
+
 
 > "Se o dinheiro pode ser organizado em números, os números podem revelar a
 > estrutura dos seus hábitos."
